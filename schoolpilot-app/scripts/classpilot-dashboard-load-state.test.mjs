@@ -5060,6 +5060,27 @@ test('website Focus previews the students on each site before restricting their 
   assert.deepEqual(harness.pageErrors, []);
 });
 
+test('website Focus asks again when an available student changes websites', { timeout: 60_000 }, async context => {
+  const fixture = await focusBrowserFixture(context, { activeTabUrl: 'https://classroom.google.com/c/lesson' });
+  const { page, posts, row } = fixture;
+  await page.getByTestId('button-close-tabs-dialog').click();
+  await page.getByTestId(`checkbox-select-student-${STUDENT_ID}`).click();
+  await page.getByTestId('button-lock-screen').click();
+  const dialog = page.getByTestId('dialog-lock-screen');
+  const review = dialog.getByTestId('classroom-site-review');
+  await review.getByText('Google Classroom (1)', { exact: true }).waitFor();
+  await refreshFocusStudent(fixture, { ...row, activeTabUrl: 'https://clever.com/portal' });
+  await review.getByText('Clever (1)', { exact: true }).waitFor();
+  const confirm = dialog.getByTestId('button-confirm-lock-screen');
+  await confirm.click();
+  await dialog.getByText('Current websites changed. Review the list and confirm again.', { exact: true }).waitFor();
+  assert.deepEqual(posts, []);
+  await confirm.click();
+  await waitUntil(() => posts.length === 1, 'The second gesture confirms the available student on the changed website');
+  assert.deepEqual(posts[0].targetStudentIds, [STUDENT_ID]);
+  assert.deepEqual(posts[0].commandPayload, { url: 'CURRENT_URL' });
+});
+
 function classroomFocusReview(courseId = 'course-science', reviewToken = 'review-science') {
   return { schemaVersion: 1, purpose: 'student-classroom-access', mode: 'focus', boundary: 'website',
     studentCount: 1, courseCount: 6,

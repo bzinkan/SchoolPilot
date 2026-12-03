@@ -6361,17 +6361,6 @@ ${claimedScreenshotTileRequests.map(request => request.queryKey[1]).join(',')}`;
     if (lockScreenMutation.isPending || recipientSendBusyRef.current === 'lock-screen') return;
     if (!focusCheckedCount) return;
     if (event?.detail > 1 || event?.repeat) return;
-    if (lockScreenMode === 'current') {
-      const ids = focusCheckedSnapshot.ids;
-      if (classroomSiteReviewKey(focusSiteRows, ids) !== classroomSiteReviewKey(reviewedFocusSites.current, ids)) {
-        reviewedFocusSites.current = focusSiteRows;
-        setRecipientSnapshot(current => current?.kind === 'lock-screen' ? {
-          ...current, confirmIds: null, unavailableIds: null,
-          notice: 'Current websites changed. Review the list and confirm again.',
-        } : current);
-        return;
-      }
-    }
     if (classroomFocusApplyUnavailable || waypointPreview.pending || (waypointReviewRequired && !waypointPreview.preview)) return;
     let url = 'CURRENT_URL';
     let skippedSignedOutCount = 0;
@@ -6405,6 +6394,14 @@ ${claimedScreenshotTileRequests.map(request => request.queryKey[1]).join(',')}`;
     }
     const recipients = takeSnapshotRecipients('lock-screen', 'lock-screen', payload, { repeatGesture: event?.detail > 1 });
     if (!recipients) return;
+    if (lockScreenMode === 'current'
+      && classroomSiteReviewKey(focusSiteRows, recipients.studentIds) !== classroomSiteReviewKey(reviewedFocusSites.current, recipients.studentIds)) {
+      reviewedFocusSites.current = focusSiteRows;
+      setRecipientSnapshot(current => current?.kind === 'lock-screen' ? {
+        ...current, notice: 'Current websites changed. Review the list and confirm again.',
+      } : current);
+      return;
+    }
     recipientSendBusyRef.current = 'lock-screen';
     lockScreenMutation.mutate({ url, recipients, skippedSignedOutCount, boundary,
       allOriginalRecipients: recipients.studentIds.length === focusEntry.snapshot.ids.length,
