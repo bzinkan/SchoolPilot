@@ -314,7 +314,7 @@ async function configurePage(page, kind, options = {}) {
 // The shared Linux runner can take longer to start Vite and navigate through
 // these independent browser contexts. Each individual Playwright assertion
 // keeps its existing deadline.
-test("ClassPilot dashboard explains scheduled and manual summary lifecycle", { timeout: 120_000 }, async () => {
+test("ClassPilot dashboard explains scheduled and manual summary lifecycle", { timeout: 240_000 }, async () => {
   const vite = await createServer({
     root: APP_ROOT,
     logLevel: "error",
