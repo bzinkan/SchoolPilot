@@ -8,6 +8,27 @@ const student = (extra = {}) => ({ studentId: 'a', activeTabUrl: 'https://lesson
   acceptedCapabilities: { screenOnlyUnlockV1: true }, classroomState: { revision: 1, restrictions: { screenLock: { active: false }, focus: { active: false } } }, ...extra });
 const focused = (extra = {}) => student({ screenLocked: true, classroomState: { revision: 2, restrictions: { screenLock: { active: true } } }, ...extra });
 
+
+test('website Focus review groups the frozen student names by their latest visible website', () => {
+  const snapshot = { ids: ['a', 'b', 'c', 'd'], names: ['Ada', 'Bo', 'Cy', 'Dee'] };
+  const students = [
+    student({ activeTabUrl: 'https://classroom.google.com/c/lesson?private=1', realtimeBinding: 'before' }),
+    student({ studentId: 'b', activeTabUrl: 'https://nextgensms.optionc.com/grades' }),
+    student({ studentId: 'c', activeTabUrl: 'https://clever.com/sso' }),
+    student({ studentId: 'd', activeTabUrl: 'https://example.org/private' }),
+    student({ studentId: 'other', activeTabUrl: 'https://unselected.org/' }),
+  ];
+  const read = rows => focusControls.reviewClassroomSites({
+    snapshot, students: rows, isCurrent: value => value.studentId !== 'd',
+  });
+  assert.deepEqual(read(students).map(({ name, site }) => [name, site]), [
+    ['Ada', 'Google Classroom'], ['Bo', 'OptionC'], ['Cy', 'Clever'], ['Dee', ''],
+  ]);
+  assert.doesNotMatch(JSON.stringify(read(students)), /private=1|unselected.org/);
+  assert.notEqual(focusControls.classroomSiteReviewKey(read(students)),
+    focusControls.classroomSiteReviewKey(read([{ ...students[0], realtimeBinding: 'after' }, ...students.slice(1)])));
+});
+
 test('Focus tools explain explicit checkbox selection without changing tile preview behavior', () => {
   const { focusSelectionHint } = focusControls;
   assert.equal(typeof focusSelectionHint, 'function');

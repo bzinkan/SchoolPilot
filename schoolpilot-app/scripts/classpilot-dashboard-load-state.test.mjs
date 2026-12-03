@@ -5001,7 +5001,7 @@ async function assignedTestingBrowser(context, options = {}) {
   return { browser, baseURL: `http://127.0.0.1:${vite.httpServer.address().port}` };
 }
 
-async function focusBrowserFixture(context, overrides = {}, options = {}) {
+async function focusBrowserFixture(context, overrides = {}, options = {}, extraStudents = []) {
   const { browser, baseURL } = await assignedTestingBrowser(context);
   const page = await browser.newPage();
   await page.clock.install({ time: new Date('2026-08-25T13:01:00Z') });
@@ -5010,7 +5010,7 @@ async function focusBrowserFixture(context, overrides = {}, options = {}) {
     activeTabRef: 'opaque-first', activeTabUrl: 'https://lesson.example.edu/same',
     allOpenTabs: [{ tabRef: 'opaque-first', url: 'https://lesson.example.edu/same', title: 'First duplicate' },
       { tabRef: 'opaque-second', url: 'https://lesson.example.edu/same', title: 'Second duplicate' }], ...overrides });
-  const aggregate = aggregateController({ scoped: success([row]) });
+  const aggregate = aggregateController({ scoped: success([row, ...extraStudents]) });
   const live = teachingSession();
   const harness = await configureDashboard(page, { aggregate, userRole: 'teacher', activeSession: live,
     allSessions: [live], acknowledgeSessionSubscriptions: true,
@@ -5036,6 +5036,29 @@ async function refreshFocusStudent(fixture, row) {
     await queryClient.refetchQueries({ queryKey: ['/api/students-aggregated'] });
   });
 }
+
+
+test('website Focus previews the students on each site before restricting their current websites', { timeout: 60_000 }, async context => {
+  const classroom = 'https://classroom.google.com/c/lesson';
+  const elsewhere = student({ studentId: SIGNED_OUT_STUDENT_ID, studentName: 'Finch Student',
+    activeTabUrl: 'https://nextgensms.optionc.com/grades?private=detail' });
+  const { page, posts, harness } = await focusBrowserFixture(context, { activeTabUrl: classroom }, {}, [elsewhere]);
+  await page.getByTestId('button-close-tabs-dialog').click();
+  await page.getByTestId('button-select-all-students').click();
+  await page.getByTestId('button-lock-screen').click();
+  const review = page.getByTestId('classroom-site-review');
+  await review.getByText('Finch Student', { exact: true }).waitFor();
+  assert.match(await review.innerText(), /Google Classroom/);
+  assert.match(await review.innerText(), /OptionC/);
+  assert.doesNotMatch(await review.innerText(), /private=detail/);
+  assert.equal(posts.length, 0);
+  await page.getByTestId('button-confirm-lock-screen').click();
+  await waitUntil(() => posts.length === 1, 'Set Focus sends the reviewed current website command');
+  assert.deepEqual(posts[0], { teachingSessionId: OWN_SESSION_ID, targetScope: 'students',
+    targetStudentIds: [STUDENT_ID, SIGNED_OUT_STUDENT_ID], commandType: 'lock-screen',
+    commandPayload: { url: 'CURRENT_URL' } });
+  assert.deepEqual(harness.pageErrors, []);
+});
 
 function classroomFocusReview(courseId = 'course-science', reviewToken = 'review-science') {
   return { schemaVersion: 1, purpose: 'student-classroom-access', mode: 'focus', boundary: 'website',

@@ -25,7 +25,7 @@ import ClassStartReviewDialog from '../components/ClassStartReviewDialog';
 import SessionMonitoringReportDialog from '../components/SessionMonitoringReportDialog';
 import ClassToolsPanel from '../components/ClassToolsPanel';
 import ChatWorkspace from '../components/ChatWorkspace';
-import CommandRecipients from '../components/CommandRecipients';
+import CommandRecipients, { ClassroomSiteReview } from '../components/CommandRecipients';
 import { ClassHelp, ClassActivityShortcuts, ClassToolShortcuts } from '../components/ClassToolsContent';
 import {
   Dialog,
@@ -202,7 +202,7 @@ import { chatStudentName, countUnreadByStudent, deriveChatConversations, describ
 import { broadcastButtonLabel, buildMessagingRoster, longestWaitingUnreadId } from '../lib/chatRoster';
 import { compareStudentsByLastName } from '../lib/studentOrder';
 import { mergeCommandUpdateIntoBatches, mergeFabSettingsResponse } from '../lib/dashboardCommandContext';
-import { currentPageFocusTarget, deriveTileLockControl, exactTabPayload, tabActionFeedback, exactTabPayloadForStudents, exactTabCapability, tileFocusLifecycleObserved, tileFocusTelemetryObservedAt, focusSelectionHint } from '../lib/focusControls';
+import { classroomSiteReviewKey, currentPageFocusTarget, deriveTileLockControl, exactTabPayload, reviewClassroomSites, tabActionFeedback, exactTabPayloadForStudents, exactTabCapability, tileFocusLifecycleObserved, tileFocusTelemetryObservedAt, focusSelectionHint } from '../lib/focusControls';
 import { runTileLockAction, tileLockAuthorityKey } from '../lib/tileLockActions';
 import {
   classpilotObservationSessionEligible,
@@ -569,6 +569,7 @@ export default function Dashboard() {
   const [lockScreenMode, setLockScreenMode] = useState("current");
   const [lockScreenUrl, setLockScreenUrl] = useState("");
   const [lockScreenBoundary, setLockScreenBoundary] = useState("website");
+  const currentFocusReviewKey = useRef(null);
   const [showCloseTabsDialog, setShowCloseTabsDialog] = useState(false);
   const [showStopFocusDialog, setShowStopFocusDialog] = useState(false);
   const [selectedTabsToClose, setSelectedTabsToClose] = useState(new Set());
@@ -6256,9 +6257,18 @@ ${claimedScreenshotTileRequests.map(request => request.queryKey[1]).join(',')}`;
     setLockScreenMode("current");
     setLockScreenUrl("");
     const snapshot = captureRecipientSnapshot('lock-screen', {}, command.studentIds);
+    currentFocusReviewKey.current = classroomSiteReviewKey(focusSitesFor(snapshot));
     setRecipientSnapshot({ kind: 'lock-screen', snapshot, unavailableIds: null, confirmIds: null, notice: '' });
     setShowLockScreenDialog(true);
   };
+
+  const focusSitesFor = (snapshot) => reviewClassroomSites({
+    snapshot,
+    students: recipientStudents(),
+    isCurrent: (student) => !isStudentMonitoringSuppressed(student) && monitoringDisplayFor(student).telemetryCurrent,
+  });
+  const focusSiteRows = showLockScreenDialog && lockScreenMode === 'current' && recipientSnapshot?.kind === 'lock-screen'
+    ? focusSitesFor(recipientSnapshot.snapshot) : EMPTY_LIST;
 
   const lockScreenEffectiveBoundary = preciseRestrictionResourcesEnabled ? lockScreenBoundary : 'website';
   const classroomFocusRequested = studentClassroomAccessEnabled && lockScreenMode === 'url' && lockScreenEffectiveBoundary === 'website' && isClassroomFocusUrl(lockScreenUrl);
@@ -6317,6 +6327,18 @@ ${claimedScreenshotTileRequests.map(request => request.queryKey[1]).join(',')}`;
     || classroomFlightPathUnsupportedNames.length > 0 || classroomFlightPathPreview.pending || !classroomFlightPathPreview.preview);
   const handleConfirmLockScreen = (event) => {
     if (lockScreenMutation.isPending || recipientSendBusyRef.current === 'lock-screen') return;
+    if (event?.detail > 1 || event?.repeat) return;
+    if (lockScreenMode === 'current') {
+      const key = classroomSiteReviewKey(focusSiteRows);
+      if (key !== currentFocusReviewKey.current) {
+        currentFocusReviewKey.current = key;
+        setRecipientSnapshot(current => current?.kind === 'lock-screen' ? {
+          ...current, confirmIds: null, unavailableIds: null,
+          notice: 'Current websites changed. Review the list and confirm again.',
+        } : current);
+        return;
+      }
+    }
     if (classroomFocusApplyUnavailable || waypointPreview.pending || (waypointReviewRequired && !waypointPreview.preview)) return;
     let url = 'CURRENT_URL';
     let skippedSignedOutCount = 0;
@@ -8630,7 +8652,12 @@ ${claimedScreenshotTileRequests.map(request => request.queryKey[1]).join(',')}`;
                 {focusSignedOutRecipientCount} signed-out student{focusSignedOutRecipientCount === 1 ? '' : 's'} will be skipped because no current page exists before sign-in. Choose a specific URL to save their Focus.
               </p>
             )}
-            {lockScreenMode === 'current' && <p className="text-xs text-muted-foreground">Each signed-in student's current page is the starting point. Browsing stays on that student's website, which may differ for each student. Choose a specific link to review one shared resource or Section.</p>}
+            {lockScreenMode === 'current' && (
+              <div className="space-y-2">
+                <p className="text-xs text-muted-foreground">Browsing stays on each student’s current website, which may differ across the class. Sign-in pages may be skipped.</p>
+                {focusSiteRows.length > 0 && <ClassroomSiteReview rows={focusSiteRows} />}
+              </div>
+            )}
             {lockScreenMode === "url" && (
               <div className="space-y-2">
                 <AppPicker key={commandControlScopeKey} selectedUrl={lockScreenUrl} disabled={lockScreenMutation.isPending}

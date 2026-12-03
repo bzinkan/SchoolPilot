@@ -6,6 +6,29 @@ import {
   unavailableRecipientsMessage,
 } from '../lib/dashboardCommandContext';
 
+
+export function ClassroomSiteReview({ rows }) {
+  const groups = new Map();
+  for (const row of rows) {
+    const label = row.site || 'Current page unknown';
+    if (!groups.has(label)) groups.set(label, []);
+    groups.get(label).push(row);
+  }
+  return (
+    <div tabIndex={0} aria-label="Current student websites" data-testid="classroom-site-review"
+      className="max-h-48 space-y-3 overflow-y-auto rounded-md border border-border px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+      {Array.from(groups, ([label, students]) => (
+        <div key={label}>
+          <p className="font-medium">{label} ({students.length})</p>
+          <ul className="pl-2">
+            {students.map(row => <li key={row.studentId}>{row.name}</li>)}
+          </ul>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /**
  * The frozen recipients of a classroom dialog: who it was opened for, by name,
  * and who can no longer receive it. Pass the dialog's description component as

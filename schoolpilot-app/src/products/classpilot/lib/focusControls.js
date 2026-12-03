@@ -32,6 +32,32 @@ export function exactTabPayloadForStudents(payload, studentIds) {
   return { tabTargets: rows.map(row => ({ studentId: row.studentId, tabRef: row.tabRef, observedRevision: row.observedRevision })) };
 }
 
+
+const FOCUS_SITE_NAMES = [
+  ['classroom.google.com', 'Google Classroom'],
+  ['accounts.google.com', 'Google Accounts'],
+  ['clever.com', 'Clever'],
+  ['optionc.com', 'OptionC'],
+];
+
+export function reviewClassroomSites({ snapshot, students, isCurrent }) {
+  const studentsById = new Map(students.map(row => [row.studentId, row]));
+  return snapshot.ids.map((studentId, index) => {
+    const student = studentsById.get(studentId);
+    const current = Boolean(student && isCurrent(student));
+    let hostname = '';
+    if (current && currentPageFocusTarget(student).enabled) {
+      hostname = new URL(student.activeTabUrl).hostname.replace(/\.$/, '');
+    }
+    const site = FOCUS_SITE_NAMES.find(([host]) => hostname === host || hostname.endsWith(`.${host}`))?.[1] || hostname;
+    return { studentId, name: snapshot.names[index], hostname, site, current, binding: current ? student.realtimeBinding : null };
+  });
+}
+
+export function classroomSiteReviewKey(rows) {
+  return JSON.stringify(rows.map(({ studentId, hostname, current, binding }) => [studentId, hostname, current, binding]));
+}
+
 const CURRENT_PAGE_UNAVAILABLE_REASON = 'Current website unavailable. Wait for a fresh browser update or use Set Focus with a specific URL.';
 
 export function focusSelectionHint(selectedCount, unavailableReason = '') {
