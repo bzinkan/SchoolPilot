@@ -81,8 +81,6 @@ jobs:
     name: Backend (TypeScript + Build)
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    env:
-      NODE_OPTIONS: --max-old-space-size=4096
 
     steps:
       - uses: actions/checkout@v7
@@ -170,12 +168,16 @@ jobs:
           exit 1
 
       - name: TypeScript check
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
         run: npx tsc --noEmit
 
       - name: Unsafe test cast ratchet
         run: npm run check:test-casts
 
       - name: Build
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
         run: npm run build
 
       # Test sources import the compiled dist surface so the no-emit ratchet

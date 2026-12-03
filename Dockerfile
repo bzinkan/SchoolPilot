@@ -16,7 +16,8 @@ COPY tsconfig.json ./
 COPY drizzle.config.ts ./
 COPY src ./src
 
-RUN npm run build
+# Match the TypeScript heap limit used by the CI build checks.
+RUN NODE_OPTIONS=--max-old-space-size=4096 npm run build
 
 # ============================================================================
 # Production image
