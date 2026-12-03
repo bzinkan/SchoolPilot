@@ -43,7 +43,7 @@ export function ClassroomSiteReview({
                       aria-label={`Include ${row.name} in ${controlName}`} disabled={disabled}
                       onChange={event => onIncludeChange(row.studentId, event.target.checked)} />
                     <span>{row.name}</span>
-                    {flightPath && row.elsewhere && <span className="text-xs text-muted-foreground">Outside this Flight Path</span>}
+                    {row.elsewhere && <span className="text-xs text-muted-foreground">{flightPath ? 'Outside this Flight Path' : 'On another site'}</span>}
                     {row.accessUnverified && <span className="text-xs text-muted-foreground">Classroom access varies by student</span>}
                     {row.signingIn && <span className="text-xs text-muted-foreground">Signing in</span>}
                     {unavailable.has(row.studentId) && <span className="text-xs text-muted-foreground">Unavailable</span>}

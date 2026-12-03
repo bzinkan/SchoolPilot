@@ -5151,6 +5151,9 @@ test('Set Focus names students elsewhere and sends one destination Focus command
   assert.match(await dialog.innerText(), /Clever/);
   assert.match(await dialog.innerText(), /OptionC/);
   assert.doesNotMatch(await dialog.innerText(), /private=detail/);
+  assert.match(await dialog.getByTestId(`command-recipient-${STUDENT_ID}`).innerText(), /On another site/);
+  assert.match(await dialog.getByTestId(`command-recipient-${SIGNED_OUT_STUDENT_ID}`).innerText(), /On another site/);
+  assert.doesNotMatch(await dialog.getByTestId(`command-recipient-${SIGNAL_LOST_STUDENT_ID}`).innerText(), /On another site/);
   await page.getByTestId('student-classroom-summary').waitFor();
   const leaveFinch = dialog.getByRole('checkbox', { name: 'Include Finch Student in Focus' });
   await leaveFinch.uncheck();
