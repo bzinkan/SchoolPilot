@@ -202,7 +202,7 @@ import { chatStudentName, countUnreadByStudent, deriveChatConversations, describ
 import { broadcastButtonLabel, buildMessagingRoster, longestWaitingUnreadId } from '../lib/chatRoster';
 import { compareStudentsByLastName } from '../lib/studentOrder';
 import { mergeCommandUpdateIntoBatches, mergeFabSettingsResponse } from '../lib/dashboardCommandContext';
-import { classroomSiteReviewKey, currentPageFocusTarget, deriveTileLockControl, exactTabPayload, reviewClassroomSites, tabActionFeedback, exactTabPayloadForStudents, exactTabCapability, tileFocusLifecycleObserved, tileFocusTelemetryObservedAt, focusSelectionHint } from '../lib/focusControls';
+import { checkedFocusRecipients, classroomSiteReviewKey, currentPageFocusTarget, deriveTileLockControl, exactTabPayload, reviewClassroomSites, tabActionFeedback, exactTabPayloadForStudents, exactTabCapability, tileFocusLifecycleObserved, tileFocusTelemetryObservedAt, focusSelectionHint } from '../lib/focusControls';
 import { runTileLockAction, tileLockAuthorityKey } from '../lib/tileLockActions';
 import {
   classpilotObservationSessionEligible,
@@ -569,7 +569,7 @@ export default function Dashboard() {
   const [lockScreenMode, setLockScreenMode] = useState("current");
   const [lockScreenUrl, setLockScreenUrl] = useState("");
   const [lockScreenBoundary, setLockScreenBoundary] = useState("website");
-  const currentFocusReviewKey = useRef(null);
+  const reviewedFocusSites = useRef(EMPTY_LIST);
   const [showCloseTabsDialog, setShowCloseTabsDialog] = useState(false);
   const [showStopFocusDialog, setShowStopFocusDialog] = useState(false);
   const [selectedTabsToClose, setSelectedTabsToClose] = useState(new Set());
@@ -5089,8 +5089,6 @@ ${claimedScreenshotTileRequests.map(request => request.queryKey[1]).join(',')}`;
         : deriveStudentMonitoringDisplay(student, freshnessNowMs).telemetryCurrent
     ),
   );
-  const waypointDomainRestrictionMessage = restrictionMessageForStudents(recipientSnapshotRows('lock-screen'));
-  const focusSignedOutRecipientCount = recipientSnapshotRows('lock-screen').filter(isStudentLateSignInRestrictionEligible).length;
   // Apply Flight Path describes the recipients it froze when it opened.
   const flightPathDomainRestrictionMessage = restrictionMessageForStudents(recipientSnapshotRows('flight-path'));
   const activeClassName = roomWorkspace ? roomActivity.name || 'My room' : studentView === "available"
@@ -5975,7 +5973,7 @@ ${claimedScreenshotTileRequests.map(request => request.queryKey[1]).join(',')}`;
     const entry = stored.confirmIds && (stored.confirmAction ?? kind) !== action
       ? { ...stored, unavailableIds: null, confirmIds: null }
       : stored;
-    const { snapshot } = entry;
+    const snapshot = kind === 'lock-screen' ? checkedFocusRecipients(entry.snapshot, entry.excludedFocusIds) : entry.snapshot;
     if (snapshot.scopeKey !== activityScopeRef.current || snapshot.view !== studentView) {
       setRecipientSnapshot({ ...entry, unavailableIds: null, confirmIds: null, notice: RECIPIENTS_SCOPE_CHANGED_MESSAGE });
       return null;
@@ -6130,10 +6128,9 @@ ${claimedScreenshotTileRequests.map(request => request.queryKey[1]).join(',')}`;
           }
         : data.deliveryFeedback);
       closeRecipientDialog('lock-screen');
-      // Auto-allow an explicit lock domain so on-task students aren't flagged.
-      // A This-resource-only Waypoint never allows its whole domain: the
-      // off-task check matches the resource itself.
-      if (variables.url !== 'CURRENT_URL' && variables.boundary !== 'resource' && !variables.classroomAccess) {
+      // Keep the existing on-task display for an unchanged audience. The
+      // shared domain list would also affect the display for excluded students.
+      if (variables.allOriginalRecipients && variables.url !== 'CURRENT_URL' && variables.boundary !== 'resource' && !variables.classroomAccess) {
         try { const d = new URL(variables.url).hostname.toLowerCase().replace(/^www\./, ''); handleAllowDomain(d); } catch { /* ignore invalid URL */ }
       }
       setLockScreenUrl("");
@@ -6257,23 +6254,39 @@ ${claimedScreenshotTileRequests.map(request => request.queryKey[1]).join(',')}`;
     setLockScreenMode("current");
     setLockScreenUrl("");
     const snapshot = captureRecipientSnapshot('lock-screen', {}, command.studentIds);
-    currentFocusReviewKey.current = classroomSiteReviewKey(focusSitesFor(snapshot));
+    reviewedFocusSites.current = focusSitesFor(snapshot);
     setRecipientSnapshot({ kind: 'lock-screen', snapshot, unavailableIds: null, confirmIds: null, notice: '' });
     setShowLockScreenDialog(true);
   };
 
-  const focusSitesFor = (snapshot) => reviewClassroomSites({
+  const focusSitesFor = (snapshot, destination) => reviewClassroomSites({
     snapshot,
     students: recipientStudents(),
+    destination,
     isCurrent: (student) => !isStudentMonitoringSuppressed(student) && monitoringDisplayFor(student).telemetryCurrent,
+    isSigningIn: (student) => monitoringDisplayFor(student).kind === 'signing_in',
   });
-  const focusSiteRows = showLockScreenDialog && lockScreenMode === 'current' && recipientSnapshot?.kind === 'lock-screen'
-    ? focusSitesFor(recipientSnapshot.snapshot) : EMPTY_LIST;
+  const focusEntry = recipientSnapshot?.kind === 'lock-screen' ? recipientSnapshot : null;
+  const focusCheckedSnapshot = focusEntry ? checkedFocusRecipients(focusEntry.snapshot, focusEntry.excludedFocusIds) : null;
+  const focusCheckedCount = focusCheckedSnapshot?.ids.length ?? 0;
+  const focusCheckedRows = recipientSnapshotRows('lock-screen').filter(student => focusCheckedSnapshot?.ids.includes(student.studentId));
+  const waypointDomainRestrictionMessage = restrictionMessageForStudents(focusCheckedRows);
+  const focusSignedOutRecipientCount = focusCheckedRows.filter(isStudentLateSignInRestrictionEligible).length;
+  const focusSiteRows = showLockScreenDialog && focusEntry
+    ? focusSitesFor(focusEntry.snapshot, lockScreenMode === 'url' ? lockScreenUrl : '') : EMPTY_LIST;
+  const toggleFocusRecipient = (studentId, included) => {
+    setRecipientSnapshot(current => {
+      if (current?.kind !== 'lock-screen' || !current.snapshot.ids.includes(studentId)) return current;
+      const excluded = new Set(current.excludedFocusIds || []);
+      if (included) excluded.delete(studentId);
+      else excluded.add(studentId);
+      return { ...current, excludedFocusIds: [...excluded], unavailableIds: null, confirmIds: null, notice: '' };
+    });
+  };
 
   const lockScreenEffectiveBoundary = preciseRestrictionResourcesEnabled ? lockScreenBoundary : 'website';
   const classroomFocusRequested = studentClassroomAccessEnabled && lockScreenMode === 'url' && lockScreenEffectiveBoundary === 'website' && isClassroomFocusUrl(lockScreenUrl);
-  const classroomFocusTargetIds = recipientSnapshot?.kind === 'lock-screen'
-    ? recipientSnapshot.confirmIds || recipientSnapshot.snapshot.ids : EMPTY_LIST;
+  const classroomFocusTargetIds = focusEntry?.confirmIds || focusCheckedSnapshot?.ids || EMPTY_LIST;
   const classroomFocusRows = recipientSnapshotRows('lock-screen').filter(student => classroomFocusTargetIds.includes(student.studentId));
   const classroomFocusContexts = studentView === 'claimed'
     ? [...new Set(classroomFocusRows.map(student => student.contextId || student.supervisionContext?.id).filter(Boolean))] : EMPTY_LIST;
@@ -6290,12 +6303,12 @@ ${claimedScreenshotTileRequests.map(request => request.queryKey[1]).join(',')}`;
   const classroomFocusPreview = useStudentClassroomAccessPreview({ schoolId: activeSchoolId, viewerId: currentUser?.id, mode: 'focus',
     authority: classroomFocusAuthority, contextAuthorityRevision: classroomFocusRevision, targetStudentIds: classroomFocusTargetIds,
     url: classroomFocusRequested ? 'https://classroom.google.com/' : lockScreenUrl.trim(), scopeKey: commandControlScopeKey,
-    enabled: showLockScreenDialog && classroomFocusRequested && Boolean(classroomFocusAuthority) && classroomFocusUnsupportedNames.length === 0,
+    enabled: showLockScreenDialog && classroomFocusRequested && classroomFocusTargetIds.length > 0 && Boolean(classroomFocusAuthority) && classroomFocusUnsupportedNames.length === 0,
   });
   const waypointPreview = useRestrictionScopePreview({ schoolId: activeSchoolId, viewerId: currentUser?.id,
     enabled: showLockScreenDialog && lockScreenMode === 'url' && !classroomFocusRequested,
     input: { purpose: 'waypoint', boundary: lockScreenEffectiveBoundary, url: lockScreenUrl.trim() },
-    context: [preciseRestrictionResourcesEnabled, recipientSnapshot?.snapshot?.ids, activityScopeKey, effectiveAuthorityKey],
+    context: [preciseRestrictionResourcesEnabled, focusCheckedSnapshot?.ids, activityScopeKey, effectiveAuthorityKey],
   });
   const waypointReviewRequired = lockScreenMode === 'url' && preciseRestrictionResourcesEnabled && !classroomFocusRequested;
   const classroomFocusApplyUnavailable = classroomFocusRequested && (!classroomFocusAuthority
@@ -6327,11 +6340,12 @@ ${claimedScreenshotTileRequests.map(request => request.queryKey[1]).join(',')}`;
     || classroomFlightPathUnsupportedNames.length > 0 || classroomFlightPathPreview.pending || !classroomFlightPathPreview.preview);
   const handleConfirmLockScreen = (event) => {
     if (lockScreenMutation.isPending || recipientSendBusyRef.current === 'lock-screen') return;
+    if (!focusCheckedCount) return;
     if (event?.detail > 1 || event?.repeat) return;
     if (lockScreenMode === 'current') {
-      const key = classroomSiteReviewKey(focusSiteRows);
-      if (key !== currentFocusReviewKey.current) {
-        currentFocusReviewKey.current = key;
+      const ids = focusCheckedSnapshot.ids;
+      if (classroomSiteReviewKey(focusSiteRows, ids) !== classroomSiteReviewKey(reviewedFocusSites.current, ids)) {
+        reviewedFocusSites.current = focusSiteRows;
         setRecipientSnapshot(current => current?.kind === 'lock-screen' ? {
           ...current, confirmIds: null, unavailableIds: null,
           notice: 'Current websites changed. Review the list and confirm again.',
@@ -6348,7 +6362,7 @@ ${claimedScreenshotTileRequests.map(request => request.queryKey[1]).join(',')}`;
       if (!url.match(/^https?:\/\//i)) url = 'https://' + url;
     } else {
       const partition = partitionCurrentPageWaypointTargets(
-        recipientStudents().filter(student => recipientSnapshot?.snapshot?.ids?.includes(student.studentId)),
+        recipientStudents().filter(student => focusCheckedSnapshot.ids.includes(student.studentId)),
         (student) => monitoringDisplayFor(student).telemetryCurrent,
       );
       skippedSignedOutCount = partition.skippedStudentIds.length;
@@ -6373,7 +6387,9 @@ ${claimedScreenshotTileRequests.map(request => request.queryKey[1]).join(',')}`;
     const recipients = takeSnapshotRecipients('lock-screen', 'lock-screen', payload, { repeatGesture: event?.detail > 1 });
     if (!recipients) return;
     recipientSendBusyRef.current = 'lock-screen';
-    lockScreenMutation.mutate({ url, recipients, skippedSignedOutCount, boundary, ...(payload.classroomAccess ? { classroomAccess: payload.classroomAccess } : {}) });
+    lockScreenMutation.mutate({ url, recipients, skippedSignedOutCount, boundary,
+      allOriginalRecipients: recipients.studentIds.length === focusEntry.snapshot.ids.length,
+      ...(payload.classroomAccess ? { classroomAccess: payload.classroomAccess } : {}) });
 
   };
 
@@ -8635,7 +8651,7 @@ ${claimedScreenshotTileRequests.map(request => request.queryKey[1]).join(',')}`;
               </span>
             </DialogDescription>
           </DialogHeader>
-          <CommandRecipients {...recipientDialogProps('lock-screen')} />
+          <CommandRecipients {...recipientDialogProps('lock-screen')} snapshot={focusCheckedSnapshot} showList={false} />
           <div className="space-y-4 py-4">
             <div className="space-y-2">
               <label className="flex items-center gap-2 text-sm">
@@ -8644,7 +8660,7 @@ ${claimedScreenshotTileRequests.map(request => request.queryKey[1]).join(',')}`;
               </label>
               <label className="flex items-center gap-2 text-sm">
                 <input type="radio" name="lock-screen-mode" value="url" checked={lockScreenMode === "url"} onChange={() => setLockScreenMode("url")} data-testid="radio-lock-screen-specific" />
-                A specific domain or URL for everyone
+                A specific domain or URL for checked students
               </label>
             </div>
             {lockScreenMode === "current" && focusSignedOutRecipientCount > 0 && (
@@ -8655,7 +8671,6 @@ ${claimedScreenshotTileRequests.map(request => request.queryKey[1]).join(',')}`;
             {lockScreenMode === 'current' && (
               <div className="space-y-2">
                 <p className="text-xs text-muted-foreground">Browsing stays on each student’s current website, which may differ across the class. Sign-in pages may be skipped.</p>
-                {focusSiteRows.length > 0 && <ClassroomSiteReview rows={focusSiteRows} />}
               </div>
             )}
             {lockScreenMode === "url" && (
@@ -8691,10 +8706,15 @@ ${claimedScreenshotTileRequests.map(request => request.queryKey[1]).join(',')}`;
                 </> : <RestrictionScopeReview review={waypointPreview} disabled={!lockScreenUrl.trim() || lockScreenMutation.isPending} />}
               </div>
             )}
+            {focusSiteRows.length > 0 && (
+              <ClassroomSiteReview rows={focusSiteRows} excludedIds={focusEntry.excludedFocusIds}
+                unavailableIds={focusEntry.unavailableIds} onIncludeChange={toggleFocusRecipient}
+                disabled={lockScreenMutation.isPending} />
+            )}
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => closeRecipientDialog('lock-screen')} data-testid="button-cancel-lock-screen">Cancel</Button>
-            <Button onClick={handleConfirmLockScreen} onKeyDown={ignoreHeldEnter} data-recipient-send="" disabled={lockScreenMutation.isPending || classroomFocusApplyUnavailable || waypointPreview.pending || (waypointReviewRequired && !waypointPreview.preview)} data-testid="button-confirm-lock-screen"><Lock className="h-4 w-4 mr-2" />{recipientSendLabel('lock-screen', 'Set Focus')}</Button>
+            <Button onClick={handleConfirmLockScreen} onKeyDown={ignoreHeldEnter} data-recipient-send="" disabled={!focusCheckedCount || lockScreenMutation.isPending || classroomFocusApplyUnavailable || waypointPreview.pending || (waypointReviewRequired && !waypointPreview.preview)} data-testid="button-confirm-lock-screen"><Lock className="h-4 w-4 mr-2" />{recipientSendLabel('lock-screen', `Set Focus for ${focusCheckedCount} ${focusCheckedCount === 1 ? 'student' : 'students'}`)}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

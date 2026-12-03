@@ -7,24 +7,48 @@ import {
 } from '../lib/dashboardCommandContext';
 
 
-export function ClassroomSiteReview({ rows }) {
+export function ClassroomSiteReview({ rows, excludedIds, unavailableIds, onIncludeChange, disabled }) {
+  const excluded = new Set(excludedIds || []);
+  const unavailable = new Set(unavailableIds || []);
+  const otherSites = rows.filter(row => row.elsewhere);
   const groups = new Map();
-  for (const row of rows) {
+  for (const row of [...otherSites, ...rows.filter(row => !row.elsewhere)]) {
     const label = row.site || 'Current page unknown';
     if (!groups.has(label)) groups.set(label, []);
     groups.get(label).push(row);
   }
+
   return (
-    <div tabIndex={0} aria-label="Current student websites" data-testid="classroom-site-review"
-      className="max-h-48 space-y-3 overflow-y-auto rounded-md border border-border px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-      {Array.from(groups, ([label, students]) => (
-        <div key={label}>
-          <p className="font-medium">{label} ({students.length})</p>
-          <ul className="pl-2">
-            {students.map(row => <li key={row.studentId}>{row.name}</li>)}
-          </ul>
-        </div>
-      ))}
+    <div className="space-y-2" data-testid="classroom-site-review">
+      {otherSites.length > 0 && (
+        <p className="text-sm font-medium text-amber-700 dark:text-amber-300" role="status">
+          {otherSites.length} {otherSites.length === 1 ? 'student is' : 'students are'} on another site
+        </p>
+      )}
+      <p className="text-xs text-muted-foreground">Uncheck any student you want to leave where they are.</p>
+      <div tabIndex={0} role="group" aria-label="Students included in Focus" data-testid="command-recipients-list"
+        className="max-h-48 space-y-3 overflow-y-auto rounded-md border border-border px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        {Array.from(groups, ([label, students]) => (
+          <div key={label}>
+            <p className="font-medium">{label} ({students.length})</p>
+            <ul className="pl-2">
+              {students.map(row => (
+                <li key={row.studentId} data-testid={`command-recipient-${row.studentId}`}
+                  data-unavailable={unavailable.has(row.studentId) ? 'true' : undefined}>
+                  <label className="flex flex-wrap items-center gap-x-2 py-1">
+                    <input type="checkbox" className="h-4 w-4 accent-primary" checked={!excluded.has(row.studentId)}
+                      aria-label={`Include ${row.name} in Focus`} disabled={disabled}
+                      onChange={event => onIncludeChange(row.studentId, event.target.checked)} />
+                    <span>{row.name}</span>
+                    {row.signingIn && <span className="text-xs text-muted-foreground">Signing in</span>}
+                    {unavailable.has(row.studentId) && <span className="text-xs text-muted-foreground">Unavailable</span>}
+                  </label>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
@@ -43,6 +67,7 @@ export default function CommandRecipients({
   confirmIds = null,
   notice = '',
   offerCancel = true,
+  showList = true,
   summaryAs: Summary = 'p',
   className,
 }) {
@@ -73,7 +98,7 @@ export default function CommandRecipients({
       </Summary>
       {/* A keyboard stop, so a long list can be scrolled without a pointer.
           The dialog still opens in its first field (data-recipient-autofocus). */}
-      <ul
+      {showList && <ul
         className="max-h-32 overflow-y-auto rounded-md border border-border px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         aria-label="Recipients"
         tabIndex={0}
@@ -92,7 +117,7 @@ export default function CommandRecipients({
             ) : null}
           </li>
         ))}
-      </ul>
+      </ul>}
       {alert ? (
         <p
           role="alert"

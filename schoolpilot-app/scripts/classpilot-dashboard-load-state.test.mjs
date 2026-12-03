@@ -5102,6 +5102,49 @@ test('Classroom website Focus reviews every student course and sends only the si
   assert.deepEqual(harness.pageErrors, []);
 });
 
+
+test('Set Focus names students elsewhere and sends one destination Focus command to the checked students', { timeout: 60_000 }, async context => {
+  const capabilities = { scopedAuthorityChecksV1: true, screenOnlyUnlockV1: true,
+    preciseRestrictionResourcesV1: true, classroomFocusScopeV1: true };
+  const { page, posts, harness } = await focusBrowserFixture(context, {
+    activeTabUrl: 'https://clever.com/login', acceptedCapabilities: capabilities,
+  }, {}, [
+    student({ studentId: SIGNED_OUT_STUDENT_ID, studentName: 'Finch Student',
+      activeTabUrl: 'https://nextgensms.optionc.com/grades?private=detail', acceptedCapabilities: capabilities }),
+    student({ studentId: SIGNAL_LOST_STUDENT_ID, studentName: 'Robin Student',
+      activeTabUrl: 'https://classroom.google.com/c/lesson', acceptedCapabilities: capabilities }),
+  ]);
+  const previews = [];
+  await page.route('**/api/classpilot/commands/classroom-access/preview', async route => {
+    const ids = route.request().postDataJSON().targetStudentIds;
+    previews.push(ids);
+    await route.fulfill({ json: { ...classroomFocusReview('course', `review-${ids.length}`), studentCount: ids.length } });
+  });
+  await page.getByTestId('button-close-tabs-dialog').click();
+  await page.getByTestId('button-select-all-students').click();
+  await page.getByTestId('button-lock-screen').click();
+  await page.getByTestId('radio-lock-screen-specific').check();
+  await page.getByTestId('input-lock-screen-url').fill('https://classroom.google.com/');
+  const dialog = page.getByTestId('dialog-lock-screen');
+  await dialog.getByText('2 students are on another site', { exact: true }).waitFor();
+  assert.match(await dialog.innerText(), /Clever/);
+  assert.match(await dialog.innerText(), /OptionC/);
+  assert.doesNotMatch(await dialog.innerText(), /private=detail/);
+  await page.getByTestId('student-classroom-summary').waitFor();
+  const leaveFinch = dialog.getByRole('checkbox', { name: 'Include Finch Student in Focus' });
+  await leaveFinch.uncheck();
+  assert.equal(await dialog.getByTestId('command-recipients-summary').textContent(), 'Send to 2 students');
+  await waitUntil(() => previews.some(ids => ids.length === 2 && !ids.includes(SIGNED_OUT_STUDENT_ID)),
+    'The Classroom review must be recomputed for checked students');
+  assert.equal(posts.length, 0);
+  await dialog.getByRole('button', { name: 'Set Focus for 2 students', exact: true }).click();
+  await waitUntil(() => posts.length === 1, 'Set Focus confirms once and directs only checked students to Classroom');
+  assert.deepEqual(posts, [{ teachingSessionId: OWN_SESSION_ID, targetScope: 'students',
+    targetStudentIds: [STUDENT_ID, SIGNAL_LOST_STUDENT_ID], commandType: 'lock-screen',
+    commandPayload: { url: 'https://classroom.google.com/', classroomAccess: { reviewToken: 'review-2' } } }]);
+  assert.deepEqual(harness.pageErrors, []);
+});
+
 test('Classroom website Focus refuses old extensions without substituting a legacy website lock', { timeout: 60_000 }, async context => {
   const { page, posts, harness } = await focusBrowserFixture(context, { extensionVersion: '3.0.6',
     acceptedCapabilities: { scopedAuthorityChecksV1: true, screenOnlyUnlockV1: true, preciseRestrictionResourcesV1: true } });

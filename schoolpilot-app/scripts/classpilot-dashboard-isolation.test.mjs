@@ -898,7 +898,7 @@ test('late-sign-in restriction authoring is row-gated and command-specific', asy
   );
   assert.match(
     dashboard,
-    /partitionCurrentPageWaypointTargets\(\s*recipientStudents\(\)\.filter\(student => recipientSnapshot\?\.snapshot\?\.ids\?\.includes\(student\.studentId\)\),\s*\(student\) => monitoringDisplayFor\(student\)\.telemetryCurrent/,
+    /partitionCurrentPageWaypointTargets\(\s*recipientStudents\(\)\.filter\(student => focusCheckedSnapshot\.ids\.includes\(student\.studentId\)\),\s*\(student\) => monitoringDisplayFor\(student\)\.telemetryCurrent/,
     'current-page Focus must partition only frozen recipients using fresh telemetry, excluding signed-out students',
   );
 });

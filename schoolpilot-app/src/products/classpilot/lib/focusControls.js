@@ -40,22 +40,57 @@ const FOCUS_SITE_NAMES = [
   ['optionc.com', 'OptionC'],
 ];
 
-export function reviewClassroomSites({ snapshot, students, isCurrent }) {
+function matchesFocusWebsite(hostname, expected) {
+  return Boolean(expected && (hostname === expected || hostname.endsWith(`.${expected}`)));
+}
+
+function focusHostname(value) {
+  try {
+    const url = new URL(value);
+    if (['http:', 'https:'].includes(url.protocol) && !url.username && !url.password) {
+      return url.hostname.replace(/\.$/, '').replace(/^www\./, '');
+    }
+  } catch {
+    // An absent or invalid page cannot establish the student's website.
+  }
+  return '';
+}
+
+export function checkedFocusRecipients(snapshot, excludedIds = []) {
+  if (!excludedIds.length) return snapshot;
+  const excluded = new Set(excludedIds);
+  const ids = [];
+  const names = [];
+  snapshot.ids.forEach((id, index) => {
+    if (excluded.has(id)) return;
+    ids.push(id);
+    names.push(snapshot.names[index]);
+  });
+  return { ...snapshot, ids, names, label: '' };
+}
+
+export function reviewClassroomSites({ snapshot, students, isCurrent, destination = '', isSigningIn = () => false }) {
+  const requested = destination.trim();
+  const target = requested ? focusHostname(/^[a-z][a-z\d+.-]*:\/\//i.test(requested) ? requested : `https://${requested}`) : '';
   const studentsById = new Map(students.map(row => [row.studentId, row]));
   return snapshot.ids.map((studentId, index) => {
     const student = studentsById.get(studentId);
     const current = Boolean(student && isCurrent(student));
-    let hostname = '';
-    if (current && currentPageFocusTarget(student).enabled) {
-      hostname = new URL(student.activeTabUrl).hostname.replace(/\.$/, '');
-    }
-    const site = FOCUS_SITE_NAMES.find(([host]) => hostname === host || hostname.endsWith(`.${host}`))?.[1] || hostname;
-    return { studentId, name: snapshot.names[index], hostname, site, current, binding: current ? student.realtimeBinding : null };
+    const hostname = current ? focusHostname(student.activeTabUrl) : '';
+    const site = FOCUS_SITE_NAMES.find(([host]) => matchesFocusWebsite(hostname, host))?.[1] || hostname;
+    return {
+      studentId, name: snapshot.names[index], hostname, site, current,
+      signingIn: current && isSigningIn(student),
+      elsewhere: Boolean(target && hostname && !matchesFocusWebsite(hostname, target)),
+      binding: current ? student.realtimeBinding : null,
+    };
   });
 }
 
-export function classroomSiteReviewKey(rows) {
-  return JSON.stringify(rows.map(({ studentId, hostname, current, binding }) => [studentId, hostname, current, binding]));
+export function classroomSiteReviewKey(rows, studentIds) {
+  const included = studentIds && new Set(studentIds);
+  return JSON.stringify(rows.filter(row => !included || included.has(row.studentId))
+    .map(({ studentId, hostname, current, binding }) => [studentId, hostname, current, binding]));
 }
 
 const CURRENT_PAGE_UNAVAILABLE_REASON = 'Current website unavailable. Wait for a fresh browser update or use Set Focus with a specific URL.';

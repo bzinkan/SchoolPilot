@@ -29,6 +29,37 @@ test('website Focus review groups the frozen student names by their latest visib
     focusControls.classroomSiteReviewKey(read([{ ...students[0], realtimeBinding: 'after' }, ...students.slice(1)])));
 });
 
+
+test('focus exclusions narrow the frozen student audience without losing scope or names', () => {
+  const snapshot = { ids: ['a', 'b', 'c'], names: ['Ada', 'Bo', 'Cy'], scopeKey: 'class-a', view: 'class', label: 'Selected students' };
+  assert.deepEqual(focusControls.checkedFocusRecipients(snapshot, ['b', 'out-of-scope']),
+    { ...snapshot, ids: ['a', 'c'], names: ['Ada', 'Cy'], label: '' });
+  assert.deepEqual(focusControls.checkedFocusRecipients(snapshot, snapshot.ids).ids, []);
+  assert.deepEqual(snapshot.ids, ['a', 'b', 'c']);
+});
+
+test('current website review changes only when a checked student’s website changes', () => {
+  const rows = [{ studentId: 'a', hostname: 'classroom.google.com', current: true },
+    { studentId: 'b', hostname: 'clever.com', current: true }];
+  const updated = [rows[0], { ...rows[1], hostname: 'optionc.com' }];
+  assert.equal(focusControls.classroomSiteReviewKey(rows, ['a']), focusControls.classroomSiteReviewKey(updated, ['a']));
+  assert.notEqual(focusControls.classroomSiteReviewKey(rows, ['a', 'b']), focusControls.classroomSiteReviewKey(updated, ['a', 'b']));
+});
+
+test('Focus destination preview recognizes website matches and labels actual sign-in state', () => {
+  const snapshot = { ids: ['a', 'b', 'c'], names: ['Ada', 'Bo', 'Cy'] };
+  const rows = focusControls.reviewClassroomSites({
+    snapshot, students: [
+      student({ activeTabUrl: 'https://classroom.google.com/c/assignment' }),
+      student({ studentId: 'b', activeTabUrl: 'https://clever.com/login' }),
+      student({ studentId: 'c', activeTabUrl: 'https://classroom.google.com.other.example/' }),
+    ], destination: 'https://www.classroom.google.com/', isCurrent: () => true, isSigningIn: value => value.studentId === 'b',
+  });
+  assert.deepEqual(rows.map(({ site, elsewhere, signingIn }) => [site, elsewhere, signingIn]), [
+    ['Google Classroom', false, false], ['Clever', true, true], ['classroom.google.com.other.example', true, false],
+  ]);
+});
+
 test('Focus tools explain explicit checkbox selection without changing tile preview behavior', () => {
   const { focusSelectionHint } = focusControls;
   assert.equal(typeof focusSelectionHint, 'function');
