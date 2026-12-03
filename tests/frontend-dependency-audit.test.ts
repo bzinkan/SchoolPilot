@@ -203,7 +203,7 @@ function baseContext(options: {
       `node_modules/${name}`,
       {
         version: name === "react-router" || name === "react-router-dom"
-          ? "7.18.2"
+          ? "7.18.7"
           : "1.0.0",
         ...(productionRecordNames.has(name) ||
             name === "react-router" ||
@@ -211,7 +211,7 @@ function baseContext(options: {
           ? {}
           : { dev: true }),
         ...(name === "react-router-dom"
-          ? { dependencies: { "react-router": "7.18.2" } }
+          ? { dependencies: { "react-router": "7.18.7" } }
           : {}),
       },
     ])
@@ -222,7 +222,7 @@ function baseContext(options: {
     packages: {
       "": {
         name: "schoolpilot-app",
-        dependencies: { "react-router-dom": "7.18.2" },
+        dependencies: { "react-router-dom": "7.18.7" },
       },
       ...packageEntries,
     },
@@ -239,8 +239,8 @@ function baseContext(options: {
     status: "passed",
     passed: true,
     packageLockSha256,
-    routerVersion: "7.18.2",
-    routerDomVersion: "7.18.2",
+    routerVersion: "7.18.7",
+    routerDomVersion: "7.18.7",
     sourceTreeSha256: "b".repeat(64),
     bundleTreeSha256: phase === "final"
       ? sha256(`bundle-${variant}`)
@@ -295,7 +295,9 @@ describe("frontend dependency audit engine", () => {
     // lockfile so a routine dev-dependency bump does not have to edit this test.
     const capacitorCliRange = packageJson.devDependencies["@capacitor/cli"];
     assert.match(capacitorCliRange, /^\^8\.\d+\.\d+$/);
-    assert.equal(packageJson.overrides, undefined);
+    // Engine.IO Client still declares a ws range below the patched release.
+    // Permit only this scoped override while Capacitor remains unmodified.
+    assert.deepEqual(packageJson.overrides, { "engine.io-client": { ws: "^8.23.1" } });
     assert.equal(
       packageLock.packages[""].dependencies["@capacitor/cli"],
       undefined
@@ -351,8 +353,8 @@ describe("frontend dependency audit engine", () => {
   it("records the fixed Router identity and all final evidence variants", () => {
     const report = evaluate();
     assert.equal(report.status, "passed");
-    assert.equal(report.routerReachability.router.version, "7.18.2");
-    assert.equal(report.routerReachability.routerDom.version, "7.18.2");
+    assert.equal(report.routerReachability.router.version, "7.18.7");
+    assert.equal(report.routerReachability.routerDom.version, "7.18.7");
     assert.deepEqual(
       report.routerReachability.evidence.map(
         (evidence: { variant: string }) => evidence.variant
@@ -558,8 +560,8 @@ describe("frontend dependency audit engine", () => {
   it("rejects fixed Router lock drift", () => {
     const context = baseContext();
     context.packageLockText = context.packageLockText.replaceAll(
-      '"7.18.2"',
-      '"7.18.1"'
+      '"7.18.7"',
+      '"7.18.6"'
     );
     assert.throws(
       () => evaluate(context),

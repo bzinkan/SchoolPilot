@@ -81,6 +81,8 @@ jobs:
     name: Backend (TypeScript + Build)
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      NODE_OPTIONS: --max-old-space-size=4096
 
     steps:
       - uses: actions/checkout@v7
@@ -278,6 +280,8 @@ jobs:
         run: npx drizzle-kit push --force
 
       - name: Build
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
         run: npm run build
 
       - name: Install screenshot evidence migration-owned test contract
@@ -423,6 +427,7 @@ jobs:
       - name: Build
         env:
           DATABASE_URL: ${{ env.ADMIN_DATABASE_URL }}
+          NODE_OPTIONS: --max-old-space-size=4096
         run: npm run build
 
       - name: Run non-production legacy schema convergence
@@ -881,6 +886,9 @@ jobs:
 
       - name: Run ClassPilot and kiosk release-focused frontend gates (shard ${{ matrix.shard }})
         working-directory: schoolpilot-app
+        env:
+          # Dashboard browser partitions reached the Linux runner's 2 GiB Node heap.
+          NODE_OPTIONS: --max-old-space-size=4096
         run: npm run test:release-focused:shard-${{ matrix.shard }}
 
       - name: Collect SOC 2 evidence
