@@ -1,7 +1,7 @@
 import { isUrlAllowed } from '../../../lib/classpilot-utils.js';
 import { activityAuthority, activityAuthorityKey } from './dashboardActivity.js';
 import { activeFlightPathAllowedDomains } from './teachingResourceLibrary.js';
-import { isUrlAllowedByStudentPreciseRestrictions } from './restrictionResourceMatcher.js';
+import { isUrlAllowedByStudentPreciseRestrictions, isValidRestrictionResource } from './restrictionResourceMatcher.js';
 import { compareStudentsByLastName } from './studentOrder.js';
 
 const CLASS_COMMANDS = Object.freeze([
@@ -249,6 +249,7 @@ function defaultStudentTelemetryCurrent(student) {
 export function domainRestrictionMessageForStudents(
   students,
   isStudentTelemetryCurrent = defaultStudentTelemetryCurrent,
+  preservingMessage = DOMAIN_PRESERVING_RESTRICTION_MESSAGE,
 ) {
   const targets = Array.isArray(students) ? students : [];
   const allTargetsCanPreserve = targets.length > 0 && targets.every((student) => (
@@ -256,7 +257,7 @@ export function domainRestrictionMessageForStudents(
     && studentSupportsCapability(student, 'domainPreservingRestrictionsV1')
   ));
   return allTargetsCanPreserve
-    ? DOMAIN_PRESERVING_RESTRICTION_MESSAGE
+    ? preservingMessage
     : CONSERVATIVE_DOMAIN_RESTRICTION_MESSAGE;
 }
 
@@ -1216,14 +1217,16 @@ export function exactTabCloseCapability(tab) {
   return { enabled: true, reason: '' };
 }
 
-export function flightPathApplyCapability(flightPath) {
-  const allowedDomains = Array.isArray(flightPath?.allowedDomains)
-    ? flightPath.allowedDomains.filter((domain) => String(domain || '').trim().length > 0)
-    : [];
-  if (allowedDomains.length === 0) {
+export function flightPathApplyCapability(flightPath, { preciseResourcesEnabled = false } = {}) {
+  const allowedDomains = flightPath?.effectiveAllowedDomains ?? flightPath?.allowedDomains;
+  const hasDomains = Array.isArray(allowedDomains)
+    && allowedDomains.some(domain => typeof domain === 'string' && domain.trim().length > 0);
+  const hasPreciseResources = preciseResourcesEnabled && Array.isArray(flightPath?.resources)
+    && flightPath.resources.some(isValidRestrictionResource);
+  if (!hasDomains && !hasPreciseResources) {
     return {
       enabled: false,
-      reason: 'Add at least one allowed domain before applying this Flight Path.',
+      reason: 'Add an allowed website or resource before applying this Flight Path.',
     };
   }
   return { enabled: true, reason: '' };

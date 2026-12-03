@@ -32,10 +32,41 @@ test('website Focus review groups the frozen student names by their latest visib
 
 test('focus exclusions narrow the frozen student audience without losing scope or names', () => {
   const snapshot = { ids: ['a', 'b', 'c'], names: ['Ada', 'Bo', 'Cy'], scopeKey: 'class-a', view: 'class', label: 'Selected students' };
-  assert.deepEqual(focusControls.checkedFocusRecipients(snapshot, ['b', 'out-of-scope']),
+  assert.deepEqual(focusControls.checkedRestrictionRecipients(snapshot, ['b', 'out-of-scope']),
     { ...snapshot, ids: ['a', 'c'], names: ['Ada', 'Cy'], label: '' });
-  assert.deepEqual(focusControls.checkedFocusRecipients(snapshot, snapshot.ids).ids, []);
+  assert.deepEqual(focusControls.checkedRestrictionRecipients(snapshot, snapshot.ids).ids, []);
   assert.deepEqual(snapshot.ids, ['a', 'b', 'c']);
+});
+
+test('Flight Path preview distinguishes saved policies, student-specific Classroom work and off-path pages', () => {
+  const path = { allowedDomains: ['classroom.google.com'], effectiveAllowedDomains: ['classroom.google.com', 'docs.google.com'],
+    resources: [{ type: 'section', hostname: 'nasa.gov', pathPrefix: '/solar-system', includeSubdomains: false }] };
+  const snapshot = { ids: ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'], names: ['Ada', 'Bo', 'Cy', 'Dee', 'Eli', 'Flo', 'Gio', 'Hal'] };
+  const students = [
+    student({ activeTabUrl: 'https://docs.google.com/document/d/student-work/edit' }),
+    student({ studentId: 'b', activeTabUrl: 'https://optionc.com/grades?private=value' }),
+    student({ studentId: 'c', activeTabUrl: 'https://reading.example.test/student-work' }),
+    student({ studentId: 'd', activeTabUrl: 'https://nasa.gov/solar-system/planets' }),
+    student({ studentId: 'e', activeTabUrl: 'https://nasa.gov/solar-system-lookalike' }),
+    student({ studentId: 'f', activeTabUrl: 'https://clever.com/login' }),
+    student({ studentId: 'g', activeTabUrl: 'https://youtu.be/dQw4w9WgXcQ' }),
+    student({ studentId: 'h', activeTabUrl: 'https://youtube.com/watch?v=9bZkp7q19f0' }),
+  ];
+  const params = { snapshot, students, path, isCurrent: row => row.studentId !== 'f', classroomReviewRequired: true,
+    classroomReview: { scopes: [
+      { type: 'website', hostname: 'reading.example.test' },
+      { type: 'resource', hostname: 'youtube.com', url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' },
+    ] } };
+  const reviewed = focusControls.reviewFlightPathSites(params);
+  assert.deepEqual(reviewed.map(({ elsewhere, accessUnverified }) => [elsewhere, accessUnverified]), [
+    [false, false], [true, false], [false, true], [false, false], [true, false], [false, false],
+    [false, true], [true, false],
+  ]);
+  assert.doesNotMatch(JSON.stringify(reviewed), /private=value|student-work/);
+  assert.equal(focusControls.reviewFlightPathSites({ ...params, classroomReview: null })[1].accessUnverified, true);
+  assert.equal(focusControls.flightPathStartingUrl(path), 'https://classroom.google.com/');
+  assert.equal(focusControls.flightPathStartingUrl({ resources: path.resources }), 'https://nasa.gov/solar-system');
+  assert.equal(focusControls.flightPathStartingUrl({ allowedDomains: ['https://www.Example.org/work'] }), 'https://example.org/');
 });
 
 test('current website review changes only when a checked student’s website changes', () => {

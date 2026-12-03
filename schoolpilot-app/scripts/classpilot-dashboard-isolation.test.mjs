@@ -1053,11 +1053,15 @@ test('classroom dialogs freeze recipients when they open and send them as explic
     const dialog = between(`data-testid="${testId}"`, '</Dialog>');
     assert.doesNotMatch(dialog, /selectedStudentIds\.size/, `${testId} must not describe live ticks`);
     assert.doesNotMatch(dialog, /targetBannerLabel/, `${testId} must not describe the live target banner`);
-    assert.match(
-      dialog,
-      new RegExp(`<CommandRecipients summaryAs=\\{DialogDescription\\} \\{\\.\\.\\.recipientDialogProps\\('${kind}'\\)\\} />`),
-      `${testId} must list its frozen recipients`,
-    );
+    if (kind === 'flight-path') {
+      assert.match(dialog, /recipientDialogProps\('flight-path'\)\} snapshot=\{flightPathCheckedSnapshot\} showList=\{false\}/);
+      assert.match(dialog, /<ClassroomSiteReview flightPath rows=\{flightPathSiteRows\}/, 'Flight Path must list its frozen candidates');
+    } else {
+      assert.match(dialog,
+        new RegExp(`<CommandRecipients summaryAs=\\{DialogDescription\\} \\{\\.\\.\\.recipientDialogProps\\('${kind}'\\)\\} />`),
+        `${testId} must list its frozen recipients`,
+      );
+    }
     assert.match(dialog, /data-recipient-send=""/, `${testId} must mark the button that confirms a partial send`);
     assert.match(
       dialog,
@@ -1147,11 +1151,11 @@ test('classroom dialogs freeze recipients when they open and send them as explic
     ['const handleStartTimer = (event) => {', 'timerMutation', 'timer', "timerMutation.mutate({ action: 'start', seconds: totalSeconds, message: timerMessage, recipients });"],
     ['const handleCreatePoll = (event) => {', 'pollMutation', 'poll', 'pollMutation.mutate({ question: pollQuestion.trim(), options: validOptions, recipients });'],
     ['const handleOpenTab = (event) => {', 'openTabMutation', 'open-tab', 'openTabMutation.mutate({ url: normalizedUrl, recipients });'],
-    ['const handleApplyFlightPath = (event) => {', 'applyFlightPathMutation', 'flight-path', 'applyFlightPathMutation.mutate({ flightPathId: flightPath.id, commandPayload, allowedDomains: flightPath.allowedDomains || [], flightPathName: flightPath.flightPathName, recipients });'],
+    ['const handleApplyFlightPath = (event) => {', 'applyFlightPathMutation', 'flight-path', 'applyFlightPathMutation.mutate({ flightPathId: flightPath.id, commandPayload, allowedDomains:'],
     ['const handleApplyBlockList = (event) => {', 'applyBlockListMutation', 'block-list', 'applyBlockListMutation.mutate({ blockListId: selectedBlockListId, recipients });'],
   ]) {
     const source = between(handler, send);
-    assert.match(source, new RegExp(`if \\(${mutation}\\.isPending \\|\\| recipientSendBusyRef\\.current === '${kind}'\\) return;`), `${handler} must ignore a second send while one is in flight`);
+    assert.match(source, new RegExp(`if \\(${mutation}\\.isPending \\|\\| recipientSendBusyRef\\.current === '${kind}'(?: \\|\\| !flightPathCheckedIds\\.length)?\\) return;`), `${handler} must ignore a second send while one is in flight`);
     assert.match(source, new RegExp(`takeSnapshotRecipients\\('${kind}'`), `${handler} must send only frozen recipients`);
     assert.match(source, new RegExp(`if \\(!recipients\\) return;\\s*recipientSendBusyRef\\.current = '${kind}';\\s*$`), `${handler} must mark the send busy before mutating`);
     assert.match(between(`const ${mutation} = useMutation`, '\n  });'), new RegExp(`onSettled: [^\\n]*releaseRecipientSend\\('${kind}'\\)`), `${mutation} must release its busy mark when it settles`);
@@ -1374,7 +1378,8 @@ test('a selection cleared automatically is refused, never widened, and every cla
   for (const probe of ['() => { setShowApplyFlightPathDialog(true); }', '() => { setShowApplyBlockListDialog(true) }', '() => setShowApplyFlightPathDialog(true)}']) {
     assert.match(probe, /setShowApply(?:FlightPath|BlockList)Dialog\(true\)(?!\s*:)/, `the opener check catches ${probe}`);
   }
-  assert.match(dashboard, /const flightPathDomainRestrictionMessage = restrictionMessageForStudents\(recipientSnapshotRows\('flight-path'\)\);/);
+  assert.match(dashboard, /const flightPathRows = recipientSnapshotRows\('flight-path'\);/);
+  assert.match(dashboard, /const flightPathDomainRestrictionMessage = restrictionMessageForStudents\(\s*flightPathRows\.filter\(student => flightPathCheckedIds\.includes\(student\.studentId\)\),/);
 
   // Toolbar Manage Tabs uses its frozen list for the tabs it shows and for
   // bulk close and the tab limit; a tile's names exactly one student.

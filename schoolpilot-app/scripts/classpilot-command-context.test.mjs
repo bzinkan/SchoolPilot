@@ -76,6 +76,11 @@ test('strict command helpers reject empty Flight Paths and keep sign-out payload
   assert.deepEqual(studentSignOutCommandPayload(), {});
   assert.equal(flightPathApplyCapability({ allowedDomains: [] }).enabled, false);
   assert.equal(flightPathApplyCapability({ allowedDomains: ['  '] }).enabled, false);
+  const resourceOnly = { allowedDomains: [], resources: [
+    { type: 'section', hostname: 'nasa.gov', pathPrefix: '/solar-system', includeSubdomains: false },
+  ] };
+  assert.equal(flightPathApplyCapability(resourceOnly, { preciseResourcesEnabled: true }).enabled, true);
+  assert.equal(flightPathApplyCapability(resourceOnly, { preciseResourcesEnabled: false }).enabled, false);
   assert.deepEqual(flightPathApplyCapability({ allowedDomains: ['classroom.example'] }), {
     enabled: true,
     reason: '',

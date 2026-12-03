@@ -7,7 +7,10 @@ import {
 } from '../lib/dashboardCommandContext';
 
 
-export function ClassroomSiteReview({ rows, excludedIds, unavailableIds, onIncludeChange, disabled }) {
+export function ClassroomSiteReview({
+  rows, excludedIds, unavailableIds, onIncludeChange, disabled, flightPath = false,
+}) {
+  const controlName = flightPath ? 'Flight Path' : 'Focus';
   const excluded = new Set(excludedIds || []);
   const unavailable = new Set(unavailableIds || []);
   const otherSites = rows.filter(row => row.elsewhere);
@@ -19,14 +22,14 @@ export function ClassroomSiteReview({ rows, excludedIds, unavailableIds, onInclu
   }
 
   return (
-    <div className="space-y-2" data-testid="classroom-site-review">
+    <div className="space-y-2" data-testid={flightPath ? 'flight-path-site-review' : 'classroom-site-review'}>
       {otherSites.length > 0 && (
         <p className="text-sm font-medium text-amber-700 dark:text-amber-300" role="status">
-          {otherSites.length} {otherSites.length === 1 ? 'student is' : 'students are'} on another site
+          {otherSites.length} {otherSites.length === 1 ? 'student is' : 'students are'} {flightPath ? 'outside this Flight Path' : 'on another site'}
         </p>
       )}
       <p className="text-xs text-muted-foreground">Uncheck any student you want to leave where they are.</p>
-      <div tabIndex={0} role="group" aria-label="Students included in Focus" data-testid="command-recipients-list"
+      <div tabIndex={0} role="group" aria-label={`Students included in ${controlName}`} data-testid="command-recipients-list"
         className="max-h-48 space-y-3 overflow-y-auto rounded-md border border-border px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
         {Array.from(groups, ([label, students]) => (
           <div key={label}>
@@ -37,9 +40,11 @@ export function ClassroomSiteReview({ rows, excludedIds, unavailableIds, onInclu
                   data-unavailable={unavailable.has(row.studentId) ? 'true' : undefined}>
                   <label className="flex flex-wrap items-center gap-x-2 py-1">
                     <input type="checkbox" className="h-4 w-4 accent-primary" checked={!excluded.has(row.studentId)}
-                      aria-label={`Include ${row.name} in Focus`} disabled={disabled}
+                      aria-label={`Include ${row.name} in ${controlName}`} disabled={disabled}
                       onChange={event => onIncludeChange(row.studentId, event.target.checked)} />
                     <span>{row.name}</span>
+                    {flightPath && row.elsewhere && <span className="text-xs text-muted-foreground">Outside this Flight Path</span>}
+                    {row.accessUnverified && <span className="text-xs text-muted-foreground">Classroom access varies by student</span>}
                     {row.signingIn && <span className="text-xs text-muted-foreground">Signing in</span>}
                     {unavailable.has(row.studentId) && <span className="text-xs text-muted-foreground">Unavailable</span>}
                   </label>

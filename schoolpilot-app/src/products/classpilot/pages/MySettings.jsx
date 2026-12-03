@@ -1316,7 +1316,7 @@ function TeachingToolsContent({ currentUser, logout, school }) {
                 placeholder="classroom.google.com, docs.google.com, khanacademy.org"
               />
               <div className="text-xs text-muted-foreground space-y-1">
-                <p>Comma-separated domains. Use specific subdomains for best control.</p>
+                <p>Separate domains with commas. Put the starting website first. ClassPilot opens it when a student has no allowed tab open.</p>
                 <p className="font-medium text-primary">Google Services Examples:</p>
                 <ul className="ml-3 space-y-0.5">
                   <li>• <code className="text-xs bg-muted px-1 rounded">classroom.google.com</code> - Classroom plus Google work apps and all files in those apps</li>
@@ -1344,6 +1344,7 @@ function TeachingToolsContent({ currentUser, logout, school }) {
                 />
                 <div className="text-xs text-muted-foreground space-y-1">
                   <p>One link per line. A YouTube video, Google Doc, Slides, Sheet, Form or Drive file allows only that item. Other links define a Section: its path and paths below it. Review the normalized scope before saving.</p>
+                  <p>If the Flight Path has only resources, the first saved resource is its starting page.</p>
                   <p>Students whose ClassPilot extension needs an update do not receive a Flight Path with these entries; you will see who.</p>
                 </div>
               </div>

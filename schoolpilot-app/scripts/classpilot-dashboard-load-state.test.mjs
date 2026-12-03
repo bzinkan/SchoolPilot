@@ -5318,6 +5318,78 @@ test('Classroom Flight Path reviews frozen students and sends the exact saved pa
   assert.deepEqual(harness.pageErrors, []);
 });
 
+test('Flight Path names students outside the path and applies it only to checked students', { timeout: 60_000 }, async context => {
+  const path = { id: 'classroom-path', flightPathName: 'Classroom work', allowedDomains: ['classroom.google.com'],
+    effectiveAllowedDomains: ['classroom.google.com', 'docs.google.com'], updatedAt: '2026-08-25T12:00:00.000Z' };
+  const capabilities = { scopedAuthorityChecksV1: true, screenOnlyUnlockV1: true,
+    preciseRestrictionResourcesV1: true, classroomFocusScopeV1: true };
+  const { page, posts, harness } = await focusBrowserFixture(context, {
+    activeTabUrl: 'https://clever.com/portal', acceptedCapabilities: capabilities,
+  }, { flightPathResponse: { flightPaths: [path], features: { studentClassroomAccess: true } } }, [
+    student({ studentId: SIGNED_OUT_STUDENT_ID, studentName: 'Finch Student',
+      activeTabUrl: 'https://nextgensms.optionc.com/grades?private=value', acceptedCapabilities: capabilities }),
+    student({ studentId: SIGNAL_LOST_STUDENT_ID, studentName: 'Robin Student',
+      activeTabUrl: 'https://docs.google.com/document/d/unfinished/edit', acceptedCapabilities: capabilities }),
+  ]);
+  const previews = [];
+  await page.route('**/api/classpilot/commands/classroom-access/preview', async route => {
+    const body = route.request().postDataJSON();
+    previews.push(body);
+    const ids = body.targetStudentIds;
+    await route.fulfill({ json: { ...classroomFocusReview('course', `review-${ids.length}`), mode: 'flight-path', studentCount: ids.length } });
+  });
+  await page.getByTestId('button-close-tabs-dialog').click();
+  await page.getByTestId('button-select-all-students').click();
+  await page.getByTestId('button-apply-flight-path').click();
+  await page.getByTestId('select-flight-path').click();
+  await page.getByTestId('option-flight-path-classroom-path').click();
+  const dialog = page.getByTestId('dialog-apply-flight-path');
+  const review = dialog.getByTestId('flight-path-site-review');
+  await review.getByText('2 students are outside this Flight Path', { exact: true }).waitFor({ timeout: 8_000 });
+  assert.match(await review.getByTestId(`command-recipient-${SIGNED_OUT_STUDENT_ID}`).innerText(), /Finch Student\s+Outside this Flight Path/);
+  assert.doesNotMatch(await review.getByTestId(`command-recipient-${SIGNAL_LOST_STUDENT_ID}`).innerText(), /Outside this Flight Path/);
+  assert.match(await dialog.getByTestId('flight-path-starting-page').innerText(), /classroom\.google\.com/);
+  assert.doesNotMatch(await review.innerText(), /private=value|unfinished/);
+  const checkbox = name => review.getByRole('checkbox', { name: `Include ${name} in Flight Path` });
+  await checkbox('Finch Student').uncheck();
+  await checkbox('Robin Student').uncheck();
+  await checkbox('Ada Student').uncheck();
+  const apply = dialog.getByTestId('button-confirm-apply-flight-path');
+  assert.equal(await apply.isDisabled(), true);
+  assert.deepEqual(posts, []);
+  await checkbox('Ada Student').check();
+  await checkbox('Robin Student').check();
+  await waitUntil(() => previews.some(({ targetStudentIds }) => targetStudentIds.length === 2
+    && !targetStudentIds.includes(SIGNED_OUT_STUDENT_ID)), 'Classroom review binds the checked Flight Path students');
+  assert.equal(await dialog.getByTestId('command-recipients-summary').textContent(), 'Send to 2 students');
+  await apply.click();
+  await waitUntil(() => posts.length === 1, 'A single Flight Path command uses the checked audience');
+  assert.deepEqual(posts, [{ teachingSessionId: OWN_SESSION_ID, targetScope: 'students',
+    targetStudentIds: [STUDENT_ID, SIGNAL_LOST_STUDENT_ID], commandType: 'apply-flight-path',
+    commandPayload: { flightPathId: path.id, expectedFlightPathUpdatedAt: path.updatedAt, classroomAccess: { reviewToken: 'review-2' } } }]);
+  assert.deepEqual(harness.pageErrors, []);
+});
+
+test('Flight Path can apply a saved resource as the starting page', { timeout: 60_000 }, async context => {
+  const path = { id: 'resource-path', flightPathName: 'Solar system', allowedDomains: [], effectiveAllowedDomains: [],
+    resources: [{ type: 'section', hostname: 'nasa.gov', pathPrefix: '/solar-system', includeSubdomains: false }],
+    updatedAt: '2026-08-25T12:00:00.000Z' };
+  const { page, posts } = await focusBrowserFixture(context, {}, { flightPathResponse: {
+    flightPaths: [path], features: { preciseRestrictionResources: true },
+  } });
+  await page.getByTestId('button-close-tabs-dialog').click();
+  await page.getByTestId(`checkbox-select-student-${STUDENT_ID}`).click();
+  await page.getByTestId('button-apply-flight-path').click();
+  await page.getByTestId('select-flight-path').click();
+  await page.getByTestId('option-flight-path-resource-path').click();
+  assert.match(await page.getByTestId('flight-path-starting-page').innerText(), /https:\/\/nasa\.gov\/solar-system/);
+  await page.getByTestId('button-confirm-apply-flight-path').click();
+  await waitUntil(() => posts.length === 1, 'Only the displayed saved resource path version may be sent');
+  assert.deepEqual(posts[0], { teachingSessionId: OWN_SESSION_ID, targetScope: 'students',
+    targetStudentIds: [STUDENT_ID], commandType: 'apply-flight-path',
+    commandPayload: { flightPathId: path.id, expectedFlightPathUpdatedAt: path.updatedAt } });
+});
+
 test('Classroom Flight Path refuses an unsupported extension without substituting its website-only policy', { timeout: 60_000 }, async context => {
   const { page, posts, harness } = await focusBrowserFixture(context, {}, { flightPathResponse: { flightPaths: [
     { id: 'classroom-path', flightPathName: 'Classroom work', allowedDomains: ['classroom.google.com'], updatedAt: '2026-08-25T12:00:00.000Z' },

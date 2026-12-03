@@ -202,7 +202,7 @@ import { chatStudentName, countUnreadByStudent, deriveChatConversations, describ
 import { broadcastButtonLabel, buildMessagingRoster, longestWaitingUnreadId } from '../lib/chatRoster';
 import { compareStudentsByLastName } from '../lib/studentOrder';
 import { mergeCommandUpdateIntoBatches, mergeFabSettingsResponse } from '../lib/dashboardCommandContext';
-import { checkedFocusRecipients, classroomSiteReviewKey, currentPageFocusTarget, deriveTileLockControl, exactTabPayload, reviewClassroomSites, tabActionFeedback, exactTabPayloadForStudents, exactTabCapability, tileFocusLifecycleObserved, tileFocusTelemetryObservedAt, focusSelectionHint } from '../lib/focusControls';
+import { checkedRestrictionRecipients, classroomSiteReviewKey, currentPageFocusTarget, flightPathStartingUrl, reviewFlightPathSites, deriveTileLockControl, exactTabPayload, reviewClassroomSites, tabActionFeedback, exactTabPayloadForStudents, exactTabCapability, tileFocusLifecycleObserved, tileFocusTelemetryObservedAt, focusSelectionHint } from '../lib/focusControls';
 import { runTileLockAction, tileLockAuthorityKey } from '../lib/tileLockActions';
 import {
   classpilotObservationSessionEligible,
@@ -5081,16 +5081,15 @@ ${claimedScreenshotTileRequests.map(request => request.queryKey[1]).join(',')}`;
       isStudentLateSignInRestrictionEligible(student)
       || studentSupportsCapability(student, 'screenOnlyUnlockV1')
     ));
-  const restrictionMessageForStudents = (targetStudentRows) => domainRestrictionMessageForStudents(
+  const restrictionMessageForStudents = (targetStudentRows, preservingMessage) => domainRestrictionMessageForStudents(
     targetStudentRows,
     (student) => (
       studentView === 'class'
         ? monitoringDisplayFor(student).telemetryCurrent
         : deriveStudentMonitoringDisplay(student, freshnessNowMs).telemetryCurrent
     ),
+    preservingMessage,
   );
-  // Apply Flight Path describes the recipients it froze when it opened.
-  const flightPathDomainRestrictionMessage = restrictionMessageForStudents(recipientSnapshotRows('flight-path'));
   const activeClassName = roomWorkspace ? roomActivity.name || 'My room' : studentView === "available"
     ? "Available"
     : studentView === "claimed"
@@ -5973,7 +5972,7 @@ ${claimedScreenshotTileRequests.map(request => request.queryKey[1]).join(',')}`;
     const entry = stored.confirmIds && (stored.confirmAction ?? kind) !== action
       ? { ...stored, unavailableIds: null, confirmIds: null }
       : stored;
-    const snapshot = kind === 'lock-screen' ? checkedFocusRecipients(entry.snapshot, entry.excludedFocusIds) : entry.snapshot;
+    const snapshot = checkedRestrictionRecipients(entry.snapshot, entry.excludedRecipientIds);
     if (snapshot.scopeKey !== activityScopeRef.current || snapshot.view !== studentView) {
       setRecipientSnapshot({ ...entry, unavailableIds: null, confirmIds: null, notice: RECIPIENTS_SCOPE_CHANGED_MESSAGE });
       return null;
@@ -6259,28 +6258,28 @@ ${claimedScreenshotTileRequests.map(request => request.queryKey[1]).join(',')}`;
     setShowLockScreenDialog(true);
   };
 
-  const focusSitesFor = (snapshot, destination) => reviewClassroomSites({
+  const siteReviewInputs = (snapshot) => ({
     snapshot,
     students: recipientStudents(),
-    destination,
     isCurrent: (student) => !isStudentMonitoringSuppressed(student) && monitoringDisplayFor(student).telemetryCurrent,
     isSigningIn: (student) => monitoringDisplayFor(student).kind === 'signing_in',
   });
+  const focusSitesFor = (snapshot, destination) => reviewClassroomSites({ ...siteReviewInputs(snapshot), destination });
   const focusEntry = recipientSnapshot?.kind === 'lock-screen' ? recipientSnapshot : null;
-  const focusCheckedSnapshot = focusEntry ? checkedFocusRecipients(focusEntry.snapshot, focusEntry.excludedFocusIds) : null;
+  const focusCheckedSnapshot = focusEntry ? checkedRestrictionRecipients(focusEntry.snapshot, focusEntry.excludedRecipientIds) : null;
   const focusCheckedCount = focusCheckedSnapshot?.ids.length ?? 0;
   const focusCheckedRows = recipientSnapshotRows('lock-screen').filter(student => focusCheckedSnapshot?.ids.includes(student.studentId));
   const waypointDomainRestrictionMessage = restrictionMessageForStudents(focusCheckedRows);
   const focusSignedOutRecipientCount = focusCheckedRows.filter(isStudentLateSignInRestrictionEligible).length;
   const focusSiteRows = showLockScreenDialog && focusEntry
     ? focusSitesFor(focusEntry.snapshot, lockScreenMode === 'url' ? lockScreenUrl : '') : EMPTY_LIST;
-  const toggleFocusRecipient = (studentId, included) => {
+  const toggleRestrictionRecipient = (kind, studentId, included) => {
     setRecipientSnapshot(current => {
-      if (current?.kind !== 'lock-screen' || !current.snapshot.ids.includes(studentId)) return current;
-      const excluded = new Set(current.excludedFocusIds || []);
+      if (current?.kind !== kind || !current.snapshot.ids.includes(studentId)) return current;
+      const excluded = new Set(current.excludedRecipientIds || []);
       if (included) excluded.delete(studentId);
       else excluded.add(studentId);
-      return { ...current, excludedFocusIds: [...excluded], unavailableIds: null, confirmIds: null, notice: '' };
+      return { ...current, excludedRecipientIds: [...excluded], unavailableIds: null, confirmIds: null, notice: '' };
     });
   };
 
@@ -6313,11 +6312,21 @@ ${claimedScreenshotTileRequests.map(request => request.queryKey[1]).join(',')}`;
   const waypointReviewRequired = lockScreenMode === 'url' && preciseRestrictionResourcesEnabled && !classroomFocusRequested;
   const classroomFocusApplyUnavailable = classroomFocusRequested && (!classroomFocusAuthority
     || classroomFocusUnsupportedNames.length > 0 || classroomFocusPreview.pending || !classroomFocusPreview.preview);
-  const selectedClassroomFlightPath = flightPaths.find(path => path.id === selectedFlightPathId);
-  const classroomFlightPathRequested = studentClassroomAccessEnabled && flightPathIncludesClassroom(selectedClassroomFlightPath);
-  const classroomFlightPathTargetIds = recipientSnapshot?.kind === 'flight-path'
-    ? recipientSnapshot.confirmIds || recipientSnapshot.snapshot.ids : EMPTY_LIST;
-  const classroomFlightPathRows = recipientSnapshotRows('flight-path').filter(student => classroomFlightPathTargetIds.includes(student.studentId));
+  const selectedFlightPath = flightPaths.find(path => path.id === selectedFlightPathId);
+  const selectedFlightPathApplicability = flightPathApplyCapability(selectedFlightPath, { preciseResourcesEnabled: preciseRestrictionResourcesEnabled });
+  const flightPathEntry = recipientSnapshot?.kind === 'flight-path' ? recipientSnapshot : null;
+  const flightPathCheckedSnapshot = flightPathEntry
+    ? checkedRestrictionRecipients(flightPathEntry.snapshot, flightPathEntry.excludedRecipientIds) : null;
+  const flightPathCheckedIds = flightPathCheckedSnapshot?.ids || EMPTY_LIST;
+  const flightPathRows = recipientSnapshotRows('flight-path');
+  const flightPathDomainRestrictionMessage = restrictionMessageForStudents(
+    flightPathRows.filter(student => flightPathCheckedIds.includes(student.studentId)),
+    'Students already on an allowed page keep it. ClassPilot can bring another allowed tab forward.',
+  );
+  const flightPathLaunchUrl = flightPathStartingUrl(selectedFlightPath);
+  const classroomFlightPathRequested = studentClassroomAccessEnabled && flightPathIncludesClassroom(selectedFlightPath);
+  const classroomFlightPathTargetIds = flightPathEntry?.confirmIds || flightPathCheckedIds;
+  const classroomFlightPathRows = flightPathRows.filter(student => classroomFlightPathTargetIds.includes(student.studentId));
   const classroomFlightPathContexts = studentView === 'claimed'
     ? [...new Set(classroomFlightPathRows.map(student => student.contextId || student.supervisionContext?.id).filter(Boolean))] : EMPTY_LIST;
   const classroomFlightPathAuthority = studentView === 'claimed'
@@ -6332,12 +6341,22 @@ ${claimedScreenshotTileRequests.map(request => request.queryKey[1]).join(',')}`;
     .map(id => recipientSnapshot?.snapshot.names[recipientSnapshot.snapshot.ids.indexOf(id)] || 'Student unavailable');
   const classroomFlightPathPreview = useStudentClassroomAccessPreview({ schoolId: activeSchoolId, viewerId: currentUser?.id, mode: 'flight-path',
     authority: classroomFlightPathAuthority, contextAuthorityRevision: classroomFlightPathRevision, targetStudentIds: classroomFlightPathTargetIds,
-    flightPathId: selectedClassroomFlightPath?.id, expectedFlightPathUpdatedAt: selectedClassroomFlightPath?.updatedAt,
+    flightPathId: selectedFlightPath?.id, expectedFlightPathUpdatedAt: selectedFlightPath?.updatedAt,
     scopeKey: commandControlScopeKey,
-    enabled: showApplyFlightPathDialog && classroomFlightPathRequested && Boolean(classroomFlightPathAuthority) && classroomFlightPathUnsupportedNames.length === 0,
+    enabled: showApplyFlightPathDialog && classroomFlightPathRequested && classroomFlightPathTargetIds.length > 0
+      && Boolean(classroomFlightPathAuthority) && classroomFlightPathUnsupportedNames.length === 0,
   });
   const classroomFlightPathApplyUnavailable = classroomFlightPathRequested && (!classroomFlightPathAuthority
     || classroomFlightPathUnsupportedNames.length > 0 || classroomFlightPathPreview.pending || !classroomFlightPathPreview.preview);
+  const flightPathSiteRows = showApplyFlightPathDialog && flightPathEntry
+    ? reviewFlightPathSites({ ...siteReviewInputs(flightPathEntry.snapshot), path: selectedFlightPath,
+      classroomReviewRequired: classroomFlightPathRequested, classroomReview: classroomFlightPathPreview.preview,
+      reviewedStudentIds: classroomFlightPathTargetIds }) : EMPTY_LIST;
+  const changeSelectedFlightPath = (id) => {
+    setSelectedFlightPathId(id);
+    setRecipientSnapshot(current => current?.kind === 'flight-path'
+      ? { ...current, unavailableIds: null, confirmIds: null, notice: '' } : current);
+  };
   const handleConfirmLockScreen = (event) => {
     if (lockScreenMutation.isPending || recipientSendBusyRef.current === 'lock-screen') return;
     if (!focusCheckedCount) return;
@@ -6445,12 +6464,21 @@ ${claimedScreenshotTileRequests.map(request => request.queryKey[1]).join(',')}`;
     onSuccess: (data, variables) => {
       toast(recipientDeliveryToast(data.deliveryFeedback, variables.recipients));
       setShowApplyFlightPathDialog(false); setSelectedFlightPathId(""); clearRecipientSnapshot('flight-path');
-      // Auto-allow all domains in the flight path so they're not flagged as off-task
-      if (!variables.commandPayload?.classroomAccess) (variables.allowedDomains || []).forEach(d => { try { handleAllowDomain(d.toLowerCase().replace(/^www\./, '')); } catch { /* ignore */ } });
+      // A shared Dashboard allow would also affect students left out of this send.
+      if (variables.allOriginalRecipients && !variables.commandPayload?.classroomAccess) {
+        variables.allowedDomains.filter(domain => typeof domain === 'string')
+          .forEach(domain => handleAllowDomain(domain.toLowerCase().replace(/^www\./, '')));
+      }
       refreshScreenshotsForDevices();
     },
-    onError: (error) => {
+    onError: async (error) => {
       if (error?.name === 'AbortError') return;
+      const code = error?.response?.data?.code;
+      if (code === 'FLIGHT_PATH_REVIEW_STALE') {
+        await queryClient.invalidateQueries({ queryKey: ['/api/flight-paths', activeSchoolId, currentUser?.id] });
+      } else if (code === 'STUDENT_CLASSROOM_ACCESS_REVIEW_STALE') {
+        classroomFlightPathPreview.invalidate();
+      }
       toast({ variant: "destructive", title: "Error", description: error.message });
     },
     onSettled: () => { releaseRecipientSend('flight-path'); },
@@ -6469,23 +6497,26 @@ ${claimedScreenshotTileRequests.map(request => request.queryKey[1]).join(',')}`;
   });
 
   const handleApplyFlightPath = (event) => {
-    if (applyFlightPathMutation.isPending || recipientSendBusyRef.current === 'flight-path') return;
+    if (applyFlightPathMutation.isPending || recipientSendBusyRef.current === 'flight-path' || !flightPathCheckedIds.length) return;
     if (!selectedFlightPathId) { toast({ variant: "destructive", title: "No Flight Path Selected", description: "Please select a flight path to apply" }); return; }
-    const flightPath = flightPaths.find(fp => fp.id === selectedFlightPathId);
+    const flightPath = selectedFlightPath;
     if (!flightPath) { toast({ variant: "destructive", title: "Error", description: "Selected flight path not found" }); return; }
-    const applicability = flightPathApplyCapability(flightPath);
+    const applicability = selectedFlightPathApplicability;
     if (!applicability.enabled) {
       toast({ variant: "destructive", title: "Flight Path Cannot Be Applied", description: applicability.reason });
       return;
     }
     if (classroomFlightPathApplyUnavailable) return;
-    let commandPayload = { flightPathId: flightPath.id };
+    let commandPayload = { flightPathId: flightPath.id,
+      ...(flightPath.updatedAt ? { expectedFlightPathUpdatedAt: flightPath.updatedAt } : {}) };
     try { if (classroomFlightPathRequested) commandPayload = classroomFlightPathPayload(flightPath, classroomFlightPathPreview.preview); }
     catch (error) { classroomFlightPathPreview.invalidate(); toast({ variant: 'destructive', title: 'Review Classroom access again', description: error.message }); return; }
     const recipients = takeSnapshotRecipients('flight-path', 'apply-flight-path', commandPayload, { repeatGesture: event?.detail > 1 });
     if (!recipients) return;
     recipientSendBusyRef.current = 'flight-path';
-    applyFlightPathMutation.mutate({ flightPathId: flightPath.id, commandPayload, allowedDomains: flightPath.allowedDomains || [], flightPathName: flightPath.flightPathName, recipients });
+    applyFlightPathMutation.mutate({ flightPathId: flightPath.id, commandPayload, allowedDomains: flightPath.allowedDomains || [],
+      flightPathName: flightPath.flightPathName, recipients,
+      allOriginalRecipients: recipients.studentIds.length === flightPathEntry.snapshot.ids.length });
   };
 
   const handleRemoveFlightPath = (studentId) => { removeFlightPathMutation.mutate({ studentIds: [studentId] }); };
@@ -8707,8 +8738,8 @@ ${claimedScreenshotTileRequests.map(request => request.queryKey[1]).join(',')}`;
               </div>
             )}
             {focusSiteRows.length > 0 && (
-              <ClassroomSiteReview rows={focusSiteRows} excludedIds={focusEntry.excludedFocusIds}
-                unavailableIds={focusEntry.unavailableIds} onIncludeChange={toggleFocusRecipient}
+              <ClassroomSiteReview rows={focusSiteRows} excludedIds={focusEntry.excludedRecipientIds}
+                unavailableIds={focusEntry.unavailableIds} onIncludeChange={(id, checked) => toggleRestrictionRecipient('lock-screen', id, checked)}
                 disabled={lockScreenMutation.isPending} />
             )}
           </div>
@@ -8824,18 +8855,20 @@ ${claimedScreenshotTileRequests.map(request => request.queryKey[1]).join(',')}`;
           <DialogHeader>
             <DialogTitle>Apply Flight Path to Students</DialogTitle>
           </DialogHeader>
-          <CommandRecipients summaryAs={DialogDescription} {...recipientDialogProps('flight-path')} />
-          <p className="text-sm text-muted-foreground" data-testid="flight-path-domain-preservation-message">
-            {flightPathDomainRestrictionMessage}
-          </p>
+          <CommandRecipients summaryAs={DialogDescription} {...recipientDialogProps('flight-path')} snapshot={flightPathCheckedSnapshot} showList={false} />
+          {flightPathCheckedIds.length > 0 && (
+            <p className="text-sm text-muted-foreground" data-testid="flight-path-domain-preservation-message">
+              {flightPathDomainRestrictionMessage}
+            </p>
+          )}
           <div className="space-y-4 py-4">
             <div className="space-y-2">
               <Label htmlFor="flight-path-select">Select Flight Path</Label>
-              <Select value={selectedFlightPathId} onValueChange={setSelectedFlightPathId}>
+              <Select value={selectedFlightPathId} onValueChange={changeSelectedFlightPath} disabled={applyFlightPathMutation.isPending}>
                 <SelectTrigger id="flight-path-select" data-recipient-autofocus="" data-testid="select-flight-path"><SelectValue placeholder="Choose a flight path" /></SelectTrigger>
                 <SelectContent>
                   {flightPaths.map((fp) => {
-                    const applicability = flightPathApplyCapability(fp);
+                    const applicability = flightPathApplyCapability(fp, { preciseResourcesEnabled: preciseRestrictionResourcesEnabled });
                     const badge = teachingResourceBadge(fp);
                     return (
                       <SelectItem
@@ -8844,7 +8877,7 @@ ${claimedScreenshotTileRequests.map(request => request.queryKey[1]).join(',')}`;
                         disabled={!applicability.enabled}
                         data-testid={`option-flight-path-${fp.id}`}
                       >
-                        {fp.flightPathName}{badge ? <span className="ml-2 text-xs text-muted-foreground" data-testid={`option-flight-path-badge-${fp.id}`}>{badge}</span> : null}{applicability.enabled ? '' : ' (add an allowed domain)'}
+                        {fp.flightPathName}{badge ? <span className="ml-2 text-xs text-muted-foreground" data-testid={`option-flight-path-badge-${fp.id}`}>{badge}</span> : null}{applicability.enabled ? '' : ' (add an allowed website or resource)'}
                       </SelectItem>
                     );
                   })}
@@ -8852,13 +8885,19 @@ ${claimedScreenshotTileRequests.map(request => request.queryKey[1]).join(',')}`;
                 </SelectContent>
               </Select>
               {selectedFlightPathId && (() => {
-                const fp = flightPaths.find(f => f.id === selectedFlightPathId);
+                const fp = selectedFlightPath;
                 const effectiveDomains = fp?.effectiveAllowedDomains ?? fp?.allowedDomains ?? [];
                 return fp ? (
                   <div className="mt-2 p-3 bg-muted/30 rounded-md">
                     <p className="text-xs font-medium mb-1">Description:</p><p className="text-xs text-muted-foreground mb-2">{fp.description || "No description provided"}</p>
-                    <p className="text-xs font-medium mb-1">Allowed Domains ({effectiveDomains.length}):</p>
-                    <div className="flex flex-wrap gap-1">{effectiveDomains.length > 0 ? effectiveDomains.map((domain, idx) => (<Badge key={idx} variant="secondary" className="text-xs">{domain}</Badge>)) : <p className="text-xs text-destructive">Add an allowed domain before applying this Flight Path.</p>}</div>
+                    {effectiveDomains.length > 0 && <>
+                      <p className="text-xs font-medium mb-1">Allowed Domains ({effectiveDomains.length}):</p>
+                      <div className="flex flex-wrap gap-1">{effectiveDomains.map((domain, idx) => (<Badge key={idx} variant="secondary" className="text-xs">{domain}</Badge>))}</div>
+                    </>}
+                    {preciseRestrictionResourcesEnabled && fp.resources?.length > 0 && <p className="mt-2 text-xs text-muted-foreground">
+                      Allowed resources ({fp.resources.length})
+                    </p>}
+                    {!selectedFlightPathApplicability.enabled && <p className="text-xs text-destructive">{selectedFlightPathApplicability.reason}</p>}
                     {flightPathIncludesClassroom(fp) && <p className="mt-2 text-xs text-muted-foreground">{studentClassroomAccessEnabled
                       ? "Classroom includes each student's own Google Classroom courses and reviewed assigned work. Google Search stays blocked."
                       : "Classroom includes Google work apps. Access to assigned outside websites requires your school to activate expanded Classroom access."}</p>}
@@ -8866,7 +8905,17 @@ ${claimedScreenshotTileRequests.map(request => request.queryKey[1]).join(',')}`;
                 ) : null;
               })()}
             </div>
-            {classroomFlightPathRequested && <>
+            {flightPathLaunchUrl && (
+              <p className="text-xs text-muted-foreground break-all" data-testid="flight-path-starting-page">
+                Starting page when no allowed tab is open: {flightPathLaunchUrl}
+              </p>
+            )}
+            {flightPathEntry && (
+              <ClassroomSiteReview flightPath rows={flightPathSiteRows} excludedIds={flightPathEntry.excludedRecipientIds}
+                unavailableIds={flightPathEntry.unavailableIds} disabled={applyFlightPathMutation.isPending}
+                onIncludeChange={(id, checked) => toggleRestrictionRecipient('flight-path', id, checked)} />
+            )}
+            {classroomFlightPathRequested && flightPathCheckedIds.length > 0 && <>
               {!classroomFlightPathAuthority && <p role="alert" className="text-sm text-destructive">Choose students from one supervision group and open Apply Flight Path again to review Classroom access.</p>}
               {classroomFlightPathUnsupportedNames.length > 0 && <p role="alert" className="text-sm text-destructive" data-testid="classroom-flight-path-extension-required">ClassPilot extension update required for {classroomFlightPathUnsupportedNames.join(', ')} before Classroom access can be applied. Their current restrictions stay in place.</p>}
               {classroomFlightPathAuthority && classroomFlightPathUnsupportedNames.length === 0 && <StudentClassroomAccessReview review={classroomFlightPathPreview} disabled={applyFlightPathMutation.isPending} />}
@@ -8878,7 +8927,8 @@ ${claimedScreenshotTileRequests.map(request => request.queryKey[1]).join(',')}`;
               onClick={handleApplyFlightPath}
               disabled={
                 applyFlightPathMutation.isPending
-                || !flightPathApplyCapability(flightPaths.find((fp) => fp.id === selectedFlightPathId)).enabled
+                || !flightPathCheckedIds.length
+                || !selectedFlightPathApplicability.enabled
                 || classroomFlightPathApplyUnavailable
               }
               onKeyDown={ignoreHeldEnter} data-recipient-send=""
