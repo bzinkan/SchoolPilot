@@ -5112,7 +5112,10 @@ test('Classroom website Focus reviews every student course and sends only the si
   assert.match(await page.getByTestId('dialog-lock-screen').innerText(), /all of their own Google Classroom courses/);
   assert.match(await page.getByTestId('dialog-lock-screen').innerText(), /Google work apps and all files/);
   assert.match(await page.getByTestId('dialog-lock-screen').innerText(), /whole website and its subdomains/);
-  assert.deepEqual(await page.getByTestId('command-recipients-list').locator('li').allInnerTexts(), ['Ada Student']);
+  const recipients = page.getByTestId('command-recipients-list');
+  assert.equal(await recipients.locator('li').count(), 1);
+  assert.equal(await recipients.getByRole('checkbox', { name: 'Include Ada Student in Focus' }).isChecked(), true);
+  await recipients.getByTestId(`command-recipient-${STUDENT_ID}`).getByText('On another site', { exact: true }).waitFor();
   assert.deepEqual(previews, [{ body: { mode: 'focus', teachingSessionId: OWN_SESSION_ID, targetScope: 'students', targetStudentIds: [STUDENT_ID] }, school: SCHOOL_ID }]);
   assert.equal(harness.scopePreviewRequests.length, 0, 'Classroom scope must never use the unsigned generic website preview');
   await page.getByTestId('button-confirm-lock-screen').click();
