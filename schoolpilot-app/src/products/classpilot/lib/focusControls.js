@@ -1,4 +1,5 @@
 import { normalizeObservedAtForOrdering } from './studentMonitoringDisplay.js';
+import { extractRestrictionResourceIdentity, isUrlAllowedByRestrictionResource, isValidRestrictionResource, restrictionResourceUrl } from './restrictionResourceMatcher.js';
 
 function negotiated(row, name) {
   const accepted = row?.acceptedCapabilities ?? row?.capabilities;
@@ -30,6 +31,112 @@ export function exactTabPayloadForStudents(payload, studentIds) {
   if (rows.length !== studentIds.length || new Set(rows.map(row => row.studentId)).size !== rows.length)
     throw new Error('Exact tab targets changed. Refresh and try again.');
   return { tabTargets: rows.map(row => ({ studentId: row.studentId, tabRef: row.tabRef, observedRevision: row.observedRevision })) };
+}
+
+
+const FOCUS_SITE_NAMES = [
+  ['classroom.google.com', 'Google Classroom'],
+  ['accounts.google.com', 'Google Accounts'],
+  ['clever.com', 'Clever'],
+  ['optionc.com', 'OptionC'],
+];
+
+function matchesFocusWebsite(hostname, expected) {
+  return Boolean(expected && (hostname === expected || hostname.endsWith(`.${expected}`)));
+}
+
+function focusHostname(value) {
+  try {
+    const url = new URL(value);
+    if (['http:', 'https:'].includes(url.protocol) && !url.username && !url.password) {
+      return url.hostname.replace(/\.$/, '').replace(/^www\./, '');
+    }
+  } catch {
+    // An absent or invalid page cannot establish the student's website.
+  }
+  return '';
+}
+
+export function checkedRestrictionRecipients(snapshot, excludedIds = []) {
+  if (!excludedIds.length) return snapshot;
+  const excluded = new Set(excludedIds);
+  const ids = [];
+  const names = [];
+  snapshot.ids.forEach((id, index) => {
+    if (excluded.has(id)) return;
+    ids.push(id);
+    names.push(snapshot.names[index]);
+  });
+  return { ...snapshot, ids, names, label: '' };
+}
+
+function reviewStudentSites({ snapshot, students, isCurrent, isSigningIn = () => false }, assessPage) {
+  const studentsById = new Map(students.map(row => [row.studentId, row]));
+  return snapshot.ids.map((studentId, index) => {
+    const student = studentsById.get(studentId);
+    const current = Boolean(student && isCurrent(student));
+    const hostname = current ? focusHostname(student.activeTabUrl) : '';
+    const site = FOCUS_SITE_NAMES.find(([host]) => matchesFocusWebsite(hostname, host))?.[1] || hostname;
+    return {
+      studentId, name: snapshot.names[index], hostname, site, current,
+      signingIn: current && isSigningIn(student),
+      ...assessPage(hostname, student?.activeTabUrl, studentId),
+      binding: current ? student.realtimeBinding : null,
+    };
+  });
+}
+
+function focusDestinationHostname(value) {
+  const requested = typeof value === 'string' ? value.trim() : '';
+  return requested ? focusHostname(/^[a-z][a-z\d+.-]*:\/\//i.test(requested) ? requested : `https://${requested}`) : '';
+}
+
+function flightPathWebsiteHosts(path) {
+  return (path?.effectiveAllowedDomains ?? path?.allowedDomains ?? []).map(focusDestinationHostname).filter(Boolean);
+}
+
+export function reviewClassroomSites({ destination = '', ...students }) {
+  const target = focusDestinationHostname(destination);
+  return reviewStudentSites(students, hostname => ({
+    elsewhere: Boolean(target && hostname && !matchesFocusWebsite(hostname, target)),
+  }));
+}
+
+export function reviewFlightPathSites({ path, classroomReviewRequired, classroomReview, reviewedStudentIds, ...students }) {
+  const domains = flightPathWebsiteHosts(path);
+  const resources = path?.resources ?? [];
+  const classroomScopes = classroomReview?.scopes ?? [];
+  const classroomHosts = classroomScopes.filter(scope => scope.type === 'website').map(scope => scope.hostname);
+  const classroomResources = classroomScopes.filter(scope => scope.type === 'resource').flatMap(scope => {
+    const identity = extractRestrictionResourceIdentity(scope.url);
+    return identity ? [{ ...identity, type: 'resource', hostname: scope.hostname, includeSubdomains: false, canonicalUrl: scope.url }] : [];
+  });
+  const reviewed = reviewedStudentIds && new Set(reviewedStudentIds);
+  return reviewStudentSites(students, (hostname, url, studentId) => {
+    const onSavedPath = domains.some(domain => matchesFocusWebsite(hostname, domain))
+      || resources.some(resource => isUrlAllowedByRestrictionResource(url, resource));
+    if (!path || !hostname || onSavedPath) return { elsewhere: false, accessUnverified: false };
+    // The signed preview aggregates the checked students' courses. A match
+    // might belong to another student, so it is never shown as allowed here.
+    const accessUnverified = Boolean(classroomReviewRequired && (!classroomReview
+      || (reviewed && !reviewed.has(studentId))
+      || classroomHosts.some(host => matchesFocusWebsite(hostname, host))
+      || classroomResources.some(resource => isUrlAllowedByRestrictionResource(url, resource))));
+    return { elsewhere: !accessUnverified, accessUnverified };
+  });
+}
+
+export function flightPathStartingUrl(path) {
+  const [domain] = flightPathWebsiteHosts(path);
+  if (domain) return `https://${domain}/`;
+  const first = path?.resources?.find(isValidRestrictionResource);
+  return first ? restrictionResourceUrl(first) : '';
+}
+
+export function classroomSiteReviewKey(rows, studentIds) {
+  const included = studentIds && new Set(studentIds);
+  return JSON.stringify(rows.filter(row => !included || included.has(row.studentId))
+    .map(({ studentId, hostname, current, binding }) => [studentId, hostname, current, binding]));
 }
 
 const CURRENT_PAGE_UNAVAILABLE_REASON = 'Current website unavailable. Wait for a fresh browser update or use Set Focus with a specific URL.';

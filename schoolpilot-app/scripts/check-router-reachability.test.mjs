@@ -658,7 +658,7 @@ test('post-build mode fails closed when dist or required entries are missing', a
 
 test('fails closed on package and lock Router version drift', async (t) => {
   const fixture = await createFixture({
-    packageRouterDomVersion: '^7.18.2',
+    packageRouterDomVersion: '^7.18.7',
     lockRouterVersion: '7.17.0',
   });
   t.after(() => rm(fixture.root, { recursive: true, force: true }));

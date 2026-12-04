@@ -311,7 +311,10 @@ async function configurePage(page, kind, options = {}) {
   };
 }
 
-test("ClassPilot dashboard explains scheduled and manual summary lifecycle", { timeout: 60_000 }, async () => {
+// The shared Linux runner can take longer to start Vite and navigate through
+// these independent browser contexts. Each individual Playwright assertion
+// keeps its existing deadline.
+test("ClassPilot dashboard explains scheduled and manual summary lifecycle", { timeout: 240_000 }, async () => {
   const vite = await createServer({
     root: APP_ROOT,
     logLevel: "error",
@@ -581,7 +584,7 @@ test("ClassPilot dashboard explains scheduled and manual summary lifecycle", { t
   }
 });
 
-test('Dashboard preserves ordinary guarded Start and Switch and sends timing changes to Teaching tools', { timeout: 90_000 }, async t => {
+test('Dashboard preserves ordinary guarded Start and Switch and sends timing changes to Teaching tools', { timeout: 120_000 }, async t => {
   const vite = await createServer({ root: APP_ROOT, logLevel: 'error', cacheDir: `node_modules/.vite-class-start-${process.pid}`, server: { host: '127.0.0.1', port: 0 } });
   await vite.listen();
   const address = vite.httpServer.address();

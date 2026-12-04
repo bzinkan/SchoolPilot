@@ -16,7 +16,7 @@ import { parse } from '@babel/parser';
 
 export const ROUTER_REACHABILITY_EVIDENCE_VERSION =
   'frontend-router-reachability-v2';
-export const REQUIRED_ROUTER_VERSION = '7.18.2';
+export const REQUIRED_ROUTER_VERSION = '7.18.7';
 
 const SOURCE_EXTENSIONS = new Set([
   '.js',

@@ -351,7 +351,10 @@ test('Apply Flight Path keeps its frozen recipient, and a lost selection is refu
 
   await waitForText(page, 'command-recipients-unavailable', "Ada Student can't receive this right now. Nothing was sent.");
   assert.equal(await page.getByTestId('dialog-apply-flight-path').getByTestId('command-recipients-summary').innerText(), 'Send to 1 selected student');
-  assert.deepEqual(await page.getByTestId('command-recipients-list').locator('li').allInnerTexts(), ["Ada Student · can't receive right now"]);
+  const frozenRecipients = page.getByTestId('command-recipients-list');
+  assert.equal(await frozenRecipients.locator('li').count(), 1);
+  assert.equal(await frozenRecipients.getByTestId(`command-recipient-${ADA}`).getAttribute('data-unavailable'), 'true');
+  assert.equal(await frozenRecipients.getByRole('checkbox', { name: 'Include Ada Student in Flight Path' }).isChecked(), true);
   await page.getByTestId('button-cancel-apply-flight-path').click();
   await page.getByTestId('dialog-apply-flight-path').waitFor({ state: 'hidden' });
 
