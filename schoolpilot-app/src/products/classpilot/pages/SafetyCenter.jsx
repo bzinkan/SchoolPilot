@@ -59,7 +59,7 @@ export default function SafetyCenter() {
   const { toast } = useToast();
   const [view, setView] = useState("reports");
   const [status, setStatus] = useState("open");
-  const [review, setReview] = useState("");
+  const [review, setReview] = useState("unreviewed");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [studentId, setStudentId] = useState("");

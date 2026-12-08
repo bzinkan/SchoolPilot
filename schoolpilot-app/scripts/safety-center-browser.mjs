@@ -15,7 +15,7 @@ try {
   assert.ok(ready,'Vite started');
   browser=await chromium.launch({headless:true});
   const page=await browser.newPage({viewport:{width:1440,height:1100},serviceWorkers:'block'});
-  const actions=[];const errors=[];let rules=[];let denied=false;
+  const actions=[];const errors=[];const caseReviews=[];let rules=[];let denied=false;
   page.on('pageerror',error=>errors.push(error.message));
   const report={case:{id:'case-a',student_id:'student-a',first_name:'Sample',last_name:'Student',status:'open',revision:1,opened_at:'2026-09-05T14:00:00Z',assigned_to:null},timezone:'America/New_York',administrators:[{id:'admin-a',first_name:'School',last_name:'Admin',email:'admin@example.test'}],events:[],notifications:[{alert_id:'alert-a',recipient:'admin@example.test',kind:'initial',status:'sent',completed_at:'2026-09-05T14:01:00Z'}],alerts:[
     {id:'alert-a',revision:0,concern:'self-harm',severity:'high',classification_source:'search',matched_term:'sample rule',reason:'A reviewed search rule matched this observation.',confidence:null,first_seen_at:'2026-09-05T14:00:00Z',last_seen_at:'2026-09-05T14:04:00Z',observation_count:12,url:'https://example.test/search?q=sample&x=1#one',domain:'example.test',websitePolicy:{policyRevision:7,blocked:false,enforcement:{pending:2}}},
@@ -30,7 +30,10 @@ try {
   await page.route('**/api/**',async route=>{
     const request=route.request();const url=new URL(request.url());let body={};let status=200;
     if(request.method()==='GET'){
-      if(url.pathname.endsWith('/cases'))body={items:[{...report.case,unreviewed_count:2}],nextCursor:null};
+      if(url.pathname.endsWith('/cases')){
+        caseReviews.push(url.searchParams.get('review'));
+        body={items:[{...report.case,unreviewed_count:2}],nextCursor:null};
+      }
       else if(url.pathname.endsWith('/cases/case-a')){
         const olderAlerts=url.searchParams.has('alertCursor'),olderEvents=url.searchParams.has('eventCursor');
         body=denied?{error:'Forbidden'}:{...report,
@@ -60,7 +63,20 @@ try {
     }
     await route.fulfill({status,contentType:'application/json',body:JSON.stringify(body)});
   });
+  await page.goto(`${base}/safety-center-regression.html`,{waitUntil:'networkidle'});
+  const reviewStatus=page.locator('label').filter({hasText:/^Review status/}).getByRole('combobox');
+  assert.equal(await reviewStatus.inputValue(),'unreviewed','Student reports opens with Unreviewed selected');
+  assert.equal(caseReviews[0],'unreviewed','The first case list request uses the default filter');
+  for(const [value,parameter] of [['reviewed','reviewed'],['',null]]){
+    const response=page.waitForResponse(response=>{
+      const url=new URL(response.url());
+      return url.pathname.endsWith('/safety-center/cases')&&url.searchParams.get('review')===parameter;
+    });
+    await reviewStatus.selectOption(value);
+    await response;
+  }
   await page.goto(`${base}/safety-center-regression.html?case=case-a`,{waitUntil:'networkidle'});
+  assert.equal(await reviewStatus.inputValue(),'unreviewed');
   await page.getByRole('heading',{name:'Sample Student',exact:true}).waitFor();
   const reportMain = page.getByRole('main').first();
   const returnTo = page.getByRole('button', { name: 'Block website: example.test', exact: true });

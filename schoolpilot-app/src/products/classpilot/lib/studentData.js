@@ -344,6 +344,7 @@ export function normalizeStudentDataScopesResponse(payload) {
 export function studentDataQueryUrl({
   period = 'today',
   scope = null,
+  gradeLevel = null,
   studentId = null,
   sessionId = null,
 } = {}) {
@@ -358,6 +359,7 @@ export function studentDataQueryUrl({
     }
   }
   if (studentId) params.set('studentId', String(studentId));
+  if (gradeLevel) params.set('gradeLevel', gradeLevel);
   return `/classpilot/student-data?${params.toString()}`;
 }
 
@@ -365,9 +367,18 @@ export function normalizeStudentDataResponse(payload, {
   studentId = null,
   expectedScope = null,
   expectedPeriod = null,
+  expectedGradeLevel = null,
 } = {}) {
   const envelope = record(payload);
   const root = Object.keys(record(envelope.data)).length > 0 ? record(envelope.data) : envelope;
+  const gradeLevel = typeof root.gradeLevel === 'string' && root.gradeLevel ? root.gradeLevel : null;
+  if (gradeLevel !== expectedGradeLevel) {
+    throw new StudentDataContractError(
+      'The server returned a different Student Data grade than requested.',
+      'STUDENT_DATA_GRADE_MISMATCH',
+    );
+  }
+  const range = record(root.range);
   const rawStudents = Array.isArray(root.students)
     ? root.students
     : Array.isArray(root.studentSummaries)
@@ -496,6 +507,15 @@ export function normalizeStudentDataResponse(payload, {
     reportVersion: nonnegativeInteger(root.reportVersion ?? root.version) || 1,
     revision: root.revision ?? root.aggregateRevision ?? root.dataRevision ?? null,
     period: responsePeriod,
+    gradeLevel,
+    availableGrades: Array.isArray(root.availableGrades)
+      ? [...new Set(root.availableGrades.filter((grade) => typeof grade === 'string' && grade.trim()))]
+      : [],
+    range: {
+      startLocalDate: localDate(range.startLocalDate),
+      endLocalDate: localDate(range.endLocalDate),
+      timeZone: typeof range.timeZone === 'string' ? range.timeZone : null,
+    },
     generatedAt,
     scope,
     dataState,
@@ -568,12 +588,19 @@ function csvCell(value) {
   return `"${text.replaceAll('"', '""')}"`;
 }
 
+export function studentDataGradeLabel(grade) {
+  if (grade === 'PK') return 'Pre-K';
+  if (grade === 'K') return 'Kindergarten';
+  return /^\d+$/.test(grade) ? `Grade ${grade}` : grade;
+}
+
 export function studentDataCsv(report, { period = 'today', studentId = null } = {}) {
   const normalized = record(report);
   const selected = studentId ? normalized.student : null;
   const rows = [
     ['Scope', record(normalized.scope).label ?? 'Unknown scope'],
     ['Scope key', record(normalized.scope).key ?? 'unknown'],
+    ...(normalized.gradeLevel ? [['Grade', studentDataGradeLabel(normalized.gradeLevel)]] : []),
     ['Aggregate revision', normalized.revision ?? 'unversioned'],
     ['Period', period],
     ['Data state', studentDataStateLabel(normalized.dataState)],
