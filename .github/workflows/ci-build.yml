@@ -309,6 +309,8 @@ jobs:
         uses: actions/checkout@v7
         with:
           repository: bzinkan/ClassPilot
+          token: ${{ secrets.CLASSPILOT_CI_READ_TOKEN }}
+          persist-credentials: false
           ref: ccaf2c8d1b0df3aa1f8ea74754e457990a74498a
           path: .preview-extension
           sparse-checkout: extension
