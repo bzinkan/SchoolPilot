@@ -5,7 +5,22 @@ import { Input } from '../../../components/ui/input';
 import { apiRequest } from '../../../lib/queryClient';
 import StudentBrowsingHistory from './StudentBrowsingHistory';
 
-export default function StudentHistoryLookup({ schoolId, viewerId, viewerRole }) {
+export function SelectedStudentHistory({ student, onChooseAnother, dates, onDatesChange }) {
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-3">
+        <div>
+          <h3 className="text-base font-semibold">{student.name}</h3>
+          {student.email ? <p className="text-xs text-muted-foreground">{student.email}</p> : null}
+        </div>
+        <Button type="button" variant="outline" size="sm" onClick={onChooseAnother}>Choose another student</Button>
+      </div>
+      <StudentBrowsingHistory key={student.studentId} studentId={student.studentId} dates={dates} onDatesChange={onDatesChange} />
+    </div>
+  );
+}
+
+export default function StudentHistoryLookup({ schoolId, viewerId, viewerRole, onStudentChange, dates, onDatesChange }) {
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
   const [grade, setGrade] = useState('');
@@ -44,9 +59,14 @@ export default function StudentHistoryLookup({ schoolId, viewerId, viewerRole })
   const lookupDenied = status === 401 || status === 403;
   const filterDenied = lookup.error?.response?.data?.code === 'HISTORY_FILTER_DENIED';
 
+  const chooseStudent = (student) => {
+    setSelectedStudent(student);
+    onStudentChange(student);
+  };
+
   const handleSearch = (event) => {
     event.preventDefault();
-    setSelectedStudent(null);
+    chooseStudent(null);
     const nextSearch = searchInput.trim();
     if (nextSearch === search) void lookup.refetch();
     else setSearch(nextSearch);
@@ -57,7 +77,7 @@ export default function StudentHistoryLookup({ schoolId, viewerId, viewerRole })
     setSearch('');
     setGrade('');
     setClassId('');
-    setSelectedStudent(null);
+    chooseStudent(null);
   };
 
   return (
@@ -78,7 +98,7 @@ export default function StudentHistoryLookup({ schoolId, viewerId, viewerRole })
               onChange={(event) => {
                 setGrade(event.target.value);
                 setClassId('');
-                setSelectedStudent(null);
+                chooseStudent(null);
               }}
             >
               <option value="">All grades</option>
@@ -94,7 +114,7 @@ export default function StudentHistoryLookup({ schoolId, viewerId, viewerRole })
               disabled={!filterOptions || classes.length === 0}
               onChange={(event) => {
                 setClassId(event.target.value);
-                setSelectedStudent(null);
+                chooseStudent(null);
               }}
             >
               <option value="">All classes</option>
@@ -138,16 +158,12 @@ export default function StudentHistoryLookup({ schoolId, viewerId, viewerRole })
           <Button type="button" variant="outline" size="sm" onClick={() => lookup.refetch()}>Retry student lookup</Button>
         </div>
       ) : selectedStudent ? (
-        <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-3">
-            <div>
-              <h3 className="text-base font-semibold">{selectedStudent.name}</h3>
-              {selectedStudent.email ? <p className="text-xs text-muted-foreground">{selectedStudent.email}</p> : null}
-            </div>
-            <Button type="button" variant="outline" size="sm" onClick={() => setSelectedStudent(null)}>Choose another student</Button>
-          </div>
-          <StudentBrowsingHistory key={selectedStudent.studentId} studentId={selectedStudent.studentId} />
-        </div>
+        <SelectedStudentHistory
+          student={selectedStudent}
+          onChooseAnother={() => chooseStudent(null)}
+          dates={dates}
+          onDatesChange={onDatesChange}
+        />
       ) : (
         <div className="space-y-3">
           {students.length ? (
@@ -157,7 +173,7 @@ export default function StudentHistoryLookup({ schoolId, viewerId, viewerRole })
                   <button
                     type="button"
                     className="w-full rounded-md border px-3 py-2 text-left text-sm hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    onClick={() => setSelectedStudent(student)}
+                    onClick={() => chooseStudent(student)}
                     data-testid={`button-history-student-${student.studentId}`}
                   >
                     <span className="block font-medium">{student.name}</span>

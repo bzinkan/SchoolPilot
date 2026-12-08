@@ -205,6 +205,7 @@ router.get("/student-data", ...studentDataAuth, async (req, res, next) => {
     const sessionId = boundedStudentDataQueryString(req.query.sessionId, "sessionId");
     const groupId = boundedStudentDataQueryString(req.query.groupId, "groupId");
     const studentId = boundedStudentDataQueryString(req.query.studentId, "studentId");
+    const gradeLevel = boundedStudentDataQueryString(req.query.gradeLevel, "gradeLevel");
     const role = studentDataRequestRole(req, res);
     if (!role) return res.status(403).json({ error: "Insufficient permissions" });
     const result = await getClasspilotStudentData({
@@ -216,6 +217,7 @@ router.get("/student-data", ...studentDataAuth, async (req, res, next) => {
       groupId,
       sessionId,
       studentId,
+      gradeLevel,
       schoolTimeZone: res.locals.school?.schoolTimezone,
     });
     res.setHeader("Cache-Control", "no-store");

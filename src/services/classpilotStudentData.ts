@@ -172,6 +172,7 @@ function reportableSessionModeSql(role: ClasspilotStudentDataRole): SQL {
 type StudentIdentity = {
   studentId: string;
   name: string;
+  gradeLevel?: string | null;
 };
 
 type StoredUsageRow = {
@@ -235,6 +236,20 @@ export function parseClasspilotStudentDataPeriod(value: unknown): ClasspilotStud
   throw Object.assign(new Error("period must be today, week, month, or year"), {
     code: "INVALID_STUDENT_DATA_PERIOD",
   });
+}
+
+function normalizeStudentDataGrade(value: string | null | undefined): string | null {
+  const grade = value?.trim();
+  if (!grade) return null;
+  if (/^(pk|pre[- ]?k|prekindergarten)$/i.test(grade)) return "PK";
+  if (/^(k|kg|kindergarten)$/i.test(grade)) return "K";
+  const numeric = /^(?:grade\s+)?(\d{1,2})(?:st|nd|rd|th)?(?:\s*grade)?$/i.exec(grade);
+  return numeric ? String(Number(numeric[1])) : grade;
+}
+
+function compareStudentDataGrades(left: string, right: string): number {
+  const order = (grade: string) => grade === "PK" ? -2 : grade === "K" ? -1 : 0;
+  return order(left) - order(right) || left.localeCompare(right, "en", { numeric: true });
 }
 
 function firstLocalDateForPeriod(
@@ -433,6 +448,8 @@ export function buildClasspilotStudentDataResponse(options: {
   sessionId?: string;
   selectedStudentId?: string;
   scope?: ClasspilotStudentDataScope;
+  gradeLevel?: string | null;
+  availableGrades?: string[];
   dataState?: ClasspilotStudentDataState;
   monitoringCoverage?: ClasspilotStudentDataMonitoringCoverage;
   provisionalAsOf?: Date | null;
@@ -534,6 +551,8 @@ export function buildClasspilotStudentDataResponse(options: {
     sessionId: options.sessionId ?? null,
     selectedStudentId: options.selectedStudentId ?? null,
     scope: options.scope ?? null,
+    gradeLevel: options.gradeLevel ?? null,
+    availableGrades: options.availableGrades ?? [],
     dataState: options.dataState ?? "final",
     monitoringCoverage: options.monitoringCoverage ?? "no_session",
     timeZone: options.timeZone,
@@ -556,6 +575,8 @@ export function buildClasspilotStudentDataResponse(options: {
     period: options.period,
     sessionId: options.sessionId ?? null,
     generatedAt: options.generatedAt.toISOString(),
+    gradeLevel: revisionInput.gradeLevel,
+    availableGrades: revisionInput.availableGrades,
     scope: options.scope ?? {
       key: "school",
       kind: "school" as const,
@@ -1472,6 +1493,7 @@ async function loadCurrentRosterIdentities(options: {
   const result = await options.dbInstance.execute(sql`
     SELECT DISTINCT ON (student.id)
       student.id AS student_id,
+      student.grade_level,
       COALESCE(
         NULLIF(BTRIM(CONCAT_WS(' ', student.first_name, student.last_name)), ''),
         'Unknown student'
@@ -1490,6 +1512,7 @@ async function loadCurrentRosterIdentities(options: {
     typeof row.student_id === "string"
       ? [{
           studentId: row.student_id,
+          gradeLevel: typeof row.grade_level === "string" ? row.grade_level : null,
           name: typeof row.student_name === "string" && row.student_name.trim()
             ? row.student_name.trim()
             : "Unknown student",
@@ -1546,6 +1569,7 @@ async function loadScopedIdentities(options: {
   const result = await options.dbInstance.execute(sql`
     SELECT DISTINCT ON (roster.student_id)
       roster.student_id,
+      student.grade_level,
       COALESCE(
         NULLIF(BTRIM(roster.student_name_snapshot), ''),
         NULLIF(BTRIM(CONCAT_WS(' ', student.first_name, student.last_name)), ''),
@@ -1577,6 +1601,7 @@ async function loadScopedIdentities(options: {
     typeof row.student_id === "string"
       ? [{
           studentId: row.student_id,
+          gradeLevel: typeof row.grade_level === "string" ? row.grade_level : null,
           name: typeof row.student_name === "string" && row.student_name.trim()
             ? row.student_name.trim()
             : "Unknown student",
@@ -1589,6 +1614,7 @@ async function loadScopedIdentities(options: {
           studentId: students.id,
           firstName: students.firstName,
           lastName: students.lastName,
+          gradeLevel: students.gradeLevel,
         })
         .from(students)
         .where(and(
@@ -1598,10 +1624,11 @@ async function loadScopedIdentities(options: {
         .orderBy(asc(students.lastName), asc(students.firstName), asc(students.id))
         .then((rows) => rows.map((row) => ({
           studentId: row.studentId,
+          gradeLevel: row.gradeLevel,
           name: [row.firstName, row.lastName].filter(Boolean).join(" ") || "Unknown student",
         })))
     : await loadCurrentRosterIdentities(options);
-  const byStudent = new Map(frozen.map((identity) => [identity.studentId, identity]));
+  const byStudent = new Map<string, StudentIdentity>(frozen.map((identity) => [identity.studentId, identity]));
   for (const identity of current) {
     if (!byStudent.has(identity.studentId)) byStudent.set(identity.studentId, identity);
   }
@@ -1623,10 +1650,12 @@ async function loadProvisionalSessions(options: {
   selection: ResolvedStudentDataSelection;
   rangeStart: Date;
   rangeEnd: Date;
+  gradeStudentIds?: string[];
   authority: StudentDataAuthorityWindow;
   dbInstance: typeof db;
 }): Promise<ProvisionalSession[]> {
   if (!options.selection.session && options.selection.scope.kind !== "class") return [];
+  if (options.gradeStudentIds?.length === 0) return [];
   const groupId = options.selection.session?.groupId || options.selection.scope.groupId!;
   const sessionConditions = [
     eq(teachingSessions.schoolId, options.schoolId),
@@ -1635,6 +1664,15 @@ async function loadProvisionalSessions(options: {
     isNotNull(teachingSessions.rosterSnapshotCompletedAt),
     eq(groups.schoolId, options.schoolId),
   ];
+  if (options.gradeStudentIds) {
+    sessionConditions.push(sql`EXISTS (
+      SELECT 1 FROM ${classpilotSessionStudents} AS grade_roster
+      WHERE grade_roster.school_id = ${options.schoolId}
+        AND grade_roster.teaching_session_id = ${teachingSessions.id}
+        AND grade_roster.group_id = ${teachingSessions.groupId}
+        AND grade_roster.student_id IN (${sql.join(options.gradeStudentIds.map((id) => sql`${id}`), sql`, `)})
+    )`);
+  }
   if (options.selection.session) {
     sessionConditions.push(eq(teachingSessions.id, options.selection.session.id));
   } else {
@@ -2108,6 +2146,7 @@ export async function getClasspilotStudentData(options: {
   groupId?: string;
   sessionId?: string;
   studentId?: string;
+  gradeLevel?: string;
   schoolTimeZone?: string | null;
   now?: Date;
   dbInstance?: typeof db;
@@ -2156,6 +2195,14 @@ export async function getClasspilotStudentData(options: {
       authority,
       dbInstance: transactionDb,
     });
+    const gradeLevel = normalizeStudentDataGrade(options.gradeLevel);
+    const availableGrades = [...new Set(identities.flatMap((identity) => {
+      const grade = normalizeStudentDataGrade(identity.gradeLevel);
+      return grade ? [grade] : [];
+    }))].sort(compareStudentDataGrades);
+    if (gradeLevel) {
+      identities = identities.filter((identity) => normalizeStudentDataGrade(identity.gradeLevel) === gradeLevel);
+    }
     if (options.studentId) {
       const selected = identities.find((identity) => identity.studentId === options.studentId);
       if (!selected) scopeNotFound();
@@ -2192,6 +2239,7 @@ export async function getClasspilotStudentData(options: {
         selection,
         rangeStart: window.rangeStart,
         rangeEnd: window.rangeEnd,
+        gradeStudentIds: gradeLevel ? studentIds : undefined,
         authority,
         dbInstance: transactionDb,
       }),
@@ -2240,6 +2288,8 @@ export async function getClasspilotStudentData(options: {
       sessionId: selection.session?.id,
       selectedStudentId: options.studentId,
       scope: selection.scope,
+      gradeLevel,
+      availableGrades,
       dataState,
       monitoringCoverage: resolveMonitoringCoverage(storedSessionModes, candidates),
       provisionalAsOf: dataState === "final" ? null : provisionalUsage.asOf,

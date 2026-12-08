@@ -10,6 +10,7 @@ import { chromium } from 'playwright';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const vite = path.join(root, 'node_modules', 'vite', 'bin', 'vite.js');
 const baseURL = 'http://127.0.0.1:4178';
+const artifacts = process.env.SCHOOLPILOT_TEST_ARTIFACTS || path.join(root, 'artifacts', 'classpilot-roadmap');
 
 const MINE_SCOPE = Object.freeze({
   key: 'mine',
@@ -55,6 +56,7 @@ const HISTORY_EMPTY_PAGES_TEXT = 'No page details were recorded in the selected 
 const STUDENTS = Object.freeze([
   Object.freeze({
     studentId: 'student-a',
+    gradeLevel: '3',
     name: 'Ada Student',
     monitoredSeconds: 90,
     siteCount: 1,
@@ -67,6 +69,7 @@ const STUDENTS = Object.freeze([
   }),
   Object.freeze({
     studentId: 'student-b',
+    gradeLevel: '4',
     name: 'Grace Student',
     monitoredSeconds: 0,
     siteCount: 0,
@@ -97,7 +100,7 @@ const HISTORY_FILTER_STUDENTS = Object.freeze([
 ]);
 
 function startServer() {
-  return spawn(process.execPath, [vite, '--host', '127.0.0.1', '--port', '4178', '--strictPort'], {
+  return spawn(process.execPath, [vite, '--host', '127.0.0.1', '--port', '4178', '--strictPort', '--configLoader', 'runner'], {
     cwd: root,
     windowsHide: true,
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -131,15 +134,22 @@ async function stopServer(process) {
 
 function reportFor(scope, url, availableStudents = STUDENTS) {
   const studentId = url.searchParams.get('studentId');
-  const students = studentId
-    ? availableStudents.filter((student) => student.studentId === studentId)
-    : [...availableStudents];
+  const gradeLevel = url.searchParams.get('gradeLevel');
+  const students = availableStudents.filter((student) =>
+    (!studentId || student.studentId === studentId) && (!gradeLevel || student.gradeLevel === gradeLevel));
   const monitoredSeconds = students.reduce((sum, student) => sum + student.monitoredSeconds, 0);
   const dataState = scope.isActive ? 'live' : 'final';
   return {
     schemaVersion: 2,
     revision: `browser-${scope.key}-${url.searchParams.get('period')}-${studentId || 'all'}`,
     period: url.searchParams.get('period'),
+    gradeLevel,
+    availableGrades: [...new Set(availableStudents.map(student => student.gradeLevel).filter(Boolean))],
+    range: {
+      startLocalDate: { today: HISTORY_TODAY, week: '2026-10-05', month: '2026-10-01', year: '2026-01-01' }[url.searchParams.get('period')],
+      endLocalDate: HISTORY_TODAY,
+      timeZone: 'America/New_York',
+    },
     scope,
     dataState,
     asOf: '2026-08-28T12:00:00.000Z',
@@ -161,16 +171,16 @@ function reportFor(scope, url, availableStudents = STUDENTS) {
 }
 
 async function preparePage(browser, scenario) {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, serviceWorkers: 'block' });
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, serviceWorkers: 'block', timezoneId: 'UTC' });
   const page = await context.newPage();
   const requests = [];
   const historyRequests = [];
   const lookupRequests = [];
   const apiRequests = [];
   const errors = [];
-  const isAdmin = ['admin', 'large-admin', 'history-admin', 'history-filters-admin'].includes(scenario);
+  const isAdmin = ['admin', 'large-admin', 'history-admin', 'history-filters-admin', 'handoff-admin'].includes(scenario);
   const isOffline = scenario.startsWith('history-');
-  const hasFilterStudents = scenario.startsWith('history-filters-');
+  const hasFilterStudents = scenario.startsWith('history-filters-') || scenario === 'handoff-admin';
   if (isOffline) {
     // UTC Sunday is still Saturday in the school's timezone, including when denied responses have no date metadata.
     await page.clock.setFixedTime(new Date('2026-10-11T01:00:00Z'));
@@ -355,6 +365,10 @@ async function preparePage(browser, scenario) {
       : scopeKind === 'mine'
         ? MINE_SCOPE
         : isOffline ? INACTIVE_MATH_SCOPE : MATH_SCOPE;
+    if (url.searchParams.get('studentId') === 'student-c' && hasFilterStudents) {
+      await route.fulfill({ status: 404, json: { code: 'CLASSPILOT_STUDENT_DATA_SCOPE_NOT_FOUND' } });
+      return;
+    }
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
@@ -658,7 +672,6 @@ async function offlineHistoryScenario(browser, role) {
       && !request.path.endsWith('/domains')
       && request.view === 'pages'
     )), 'offline history must query the selected student and inclusive school-local date');
-    const artifacts = path.join(root, 'artifacts', 'classpilot-roadmap');
     await mkdir(artifacts, { recursive: true });
     await page.screenshot({
       path: path.join(artifacts, `student-data-offline-browsing-${role}.png`),
@@ -697,6 +710,7 @@ async function offlineHistoryScenario(browser, role) {
     assert.equal(await page.getByTestId('student-browsing-history').count(), 0, 'returning to Summary must unmount the private history view');
     await page.getByRole('tab', { name: 'Browsing history', exact: true }).click();
     const chooseAnother = page.getByRole('button', { name: 'Choose another student', exact: true });
+    await chooseAnother.or(page.getByLabel('Search students for browsing history', { exact: true })).first().waitFor();
     if (await chooseAnother.count()) await chooseAnother.click();
     await page.getByLabel('Search students for browsing history', { exact: true }).fill('Grace');
     await page.getByRole('button', { name: 'Search', exact: true }).click();
@@ -806,7 +820,6 @@ async function historyFiltersScenario(browser, role) {
 
     await page.setViewportSize({ width: 390, height: 844 });
     assert.equal(await page.getByTestId('student-history-lookup').evaluate((element) => element.scrollWidth <= element.clientWidth), true, 'grade/class/search controls must fit a mobile dialog without horizontal overflow');
-    const artifacts = path.join(root, 'artifacts', 'classpilot-roadmap');
     await mkdir(artifacts, { recursive: true });
     await page.screenshot({ path: path.join(artifacts, `student-data-history-filters-mobile-${role}.png`), fullPage: true });
     await page.setViewportSize({ width: 1280, height: 900 });
@@ -946,6 +959,99 @@ async function newHistoryFilterDenialRecoveryScenario(browser) {
   }
 }
 
+async function gradeAndStudentHandoffScenario(browser) {
+  const { context, page, historyRequests, lookupRequests, errors } = await preparePage(browser, 'handoff-admin');
+  try {
+    await page.goto(`${baseURL}/classpilot-student-data-regression.html?role=school_admin`, { waitUntil: 'networkidle' });
+    const summaryTab = page.getByRole('tab', { name: 'Summary', exact: true });
+    const historyTab = page.getByRole('tab', { name: 'Browsing history', exact: true });
+    const gradeSelect = page.getByLabel('Grade', { exact: true });
+    const ada = page.getByTestId('button-student-data-student-student-a');
+    const grace = page.getByTestId('button-student-data-student-student-b');
+
+    for (const theme of ['light', 'dark']) {
+      await page.evaluate(value => document.documentElement.classList.toggle('dark', value === 'dark'), theme);
+      assert.equal(await summaryTab.getAttribute('aria-selected'), 'true');
+      await page.waitForFunction(() => {
+        const tab = document.querySelector('[role="tab"][aria-selected="true"]');
+        const preset = document.querySelector('[data-testid="button-student-data-period-today"]');
+        return tab && preset && getComputedStyle(tab).backgroundColor === getComputedStyle(preset).backgroundColor;
+      });
+      const selectedBackground = await summaryTab.evaluate(tab => getComputedStyle(tab).backgroundColor);
+      assert.notEqual(selectedBackground, await historyTab.evaluate(tab => getComputedStyle(tab).backgroundColor));
+      assert.equal(await historyTab.evaluate(tab => getComputedStyle(tab).borderTopStyle), 'solid');
+    }
+
+    assert.equal(await gradeSelect.inputValue(), '');
+    await gradeSelect.selectOption('4');
+    await grace.waitFor();
+    assert.equal(await ada.count(), 0);
+    assert.equal(await page.getByTestId('button-student-data-scope-root').textContent(), 'Entire school · Grade 4');
+    const downloadPromise = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Export CSV' }).click();
+    const download = await downloadPromise;
+    const csv = await readFile(await download.path(), 'utf8');
+    assert.match(download.suggestedFilename(), /Grade_4/);
+    assert.match(csv, /Grace Student/);
+    assert.doesNotMatch(csv, /Ada Student|Google Slides/);
+    await gradeSelect.selectOption('3');
+    await ada.waitFor();
+    assert.equal(await grace.count(), 0);
+    await page.getByText('Google Slides', { exact: true }).waitFor();
+    await page.getByTestId('select-student-data-scope').selectOption('class:math');
+    assert.equal(await gradeSelect.inputValue(), '');
+    await ada.click();
+
+    for (const [period, start] of [['today', HISTORY_TODAY], ['week', '2026-10-05'], ['month', '2026-10-01'], ['year', '2026-01-01']]) {
+      const preset = page.getByTestId(`button-student-data-period-${period}`);
+      await preset.click();
+      const before = historyRequests.length;
+      await summaryTab.focus();
+      await summaryTab.press('ArrowRight');
+      await page.getByRole('heading', { name: 'Ada Student', exact: true }).waitFor();
+      assert.equal(await historyTab.getAttribute('aria-selected'), 'true');
+      assert.equal(await historyTab.evaluate(tab => tab.matches(':focus-visible')), true);
+      assert.equal(await page.getByLabel('History start date').inputValue(), start);
+      assert.equal(await page.getByLabel('History end date').inputValue(), HISTORY_TODAY);
+      await page.getByText(HISTORY_EMPTY_PAGES_TEXT, { exact: true }).waitFor();
+      const matching = historyRequests.slice(before).filter(request => request.startDate === start && request.endDate === HISTORY_TODAY);
+      assert.ok(matching.some(request => request.path.endsWith('/domains')));
+      assert.ok(matching.some(request => request.view === 'pages'));
+      assert.equal(lookupRequests.length, 0);
+      if (period === 'week') {
+        await selectHistoryDate(page, HISTORY_THURSDAY);
+        await page.getByText('Ada retained school observation', { exact: true }).waitFor();
+        await summaryTab.click();
+        await historyTab.click();
+        assert.equal(await page.getByLabel('History start date').inputValue(), HISTORY_THURSDAY);
+      }
+      await summaryTab.click();
+      assert.equal(await preset.getAttribute('aria-pressed'), 'true');
+      await page.getByText('Ada Student', { exact: true }).waitFor();
+    }
+
+    await historyTab.click();
+    await page.getByRole('button', { name: 'Choose another student' }).click();
+    await page.getByTestId('button-history-student-student-a').click();
+    await selectHistoryDate(page, HISTORY_THURSDAY);
+    await page.getByText('Ada retained school observation', { exact: true }).waitFor();
+    await summaryTab.click();
+    await page.getByText('Ada Student', { exact: true }).waitFor();
+    await historyTab.click();
+    assert.equal(await page.getByLabel('History start date').inputValue(), HISTORY_THURSDAY);
+    await page.getByRole('button', { name: 'Choose another student' }).click();
+    await page.getByRole('button', { name: 'Load more students' }).click();
+    await page.getByRole('button', { name: 'Load more students' }).click();
+    await page.getByTestId('button-history-student-student-c').click();
+    await summaryTab.click();
+    await page.getByText('This student is outside the selected Summary scope or grade.', { exact: true }).waitFor();
+    await ada.waitFor();
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+}
+
 const server = startServer();
 let browser;
 try {
@@ -966,6 +1072,7 @@ try {
   await historyLookupRevocationScenario(browser);
   await historyFilterRevocationScenario(browser);
   await newHistoryFilterDenialRecoveryScenario(browser);
+  await gradeAndStudentHandoffScenario(browser);
   console.log('ClassPilot Student Data browser checks passed, including scoped grade/class filters, offline browsing lookup, and historical access.');
 } finally {
   await browser?.close();

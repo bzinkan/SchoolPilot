@@ -25,9 +25,11 @@ function visitTime(entry, timeZone) {
   return new Intl.DateTimeFormat('en-US', { timeZone, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit' }).formatRange(new Date(start), new Date(end));
 }
 
-export default function StudentBrowsingHistory({ studentId, windowsSource = null, authorityScope = '' }) {
+export default function StudentBrowsingHistory({ studentId, windowsSource = null, authorityScope = '', dates: selectedDates, onDatesChange }) {
   const { activeMembership, user } = useAuth();
-  const [dates, setDates] = useState({ startDate: '', endDate: '' });
+  const [localDates, setLocalDates] = useState({ startDate: '', endDate: '' });
+  const dates = selectedDates ?? localDates;
+  const setDates = onDatesChange ?? setLocalDates;
   const [includeUnavailable, setIncludeUnavailable] = useState(false);
   const view = includeUnavailable ? 'all' : 'pages';
   const params = new URLSearchParams(Object.entries(dates).filter(([, value]) => value));
@@ -63,14 +65,14 @@ export default function StudentBrowsingHistory({ studentId, windowsSource = null
       {!domains.error && !accessDenied && domains.data?.note && <p className="text-xs text-muted-foreground">{domains.data.note}</p>}
       {domains.error && <p className="text-xs text-muted-foreground">{stateText[historyFailure(domains.error)]}</p>}
     </section>}
-    <section className="space-y-2" aria-label="Observed browsing"><h4 className="text-sm font-medium">{sourceKey ? 'Browser observations' : 'Observed page visits'}</h4>{!sourceKey && <p className="text-xs text-muted-foreground">Consecutive observations of the same page are grouped into visits. Page changes, missing page details and connection gaps keep visits separate. Durations estimate time between observations at most 60 seconds apart; gaps and the final observation add no time.</p>}
+    <section className="space-y-2" aria-label="Observed browsing"><h4 className="text-sm font-medium">{sourceKey ? 'Browser observations' : 'Observed page visits'}</h4>{!sourceKey && <p className="text-xs text-muted-foreground">A Chromebook can record the same open tab several times during one visit. Page changes, missing page details and connection gaps keep visits separate. Durations estimate time between records up to 60 seconds apart. Gaps and the final record add no time.</p>}
       {!sourceKey && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={includeUnavailable} onChange={event => setIncludeUnavailable(event.target.checked)} className="h-4 w-4 accent-primary" />Include observations without page details</label>}
       {!sourceKey && !includeUnavailable && <p className="text-xs text-muted-foreground">Observations without a page URL or meaningful title are hidden. Select the option above to include them. Missing page details do not mean the student was offline.</p>}
       {history.isPending && !invalidRange && <p role="status" className="text-sm">Loading {sourceKey ? 'observations' : 'visits'}…</p>}
       {!history.isPending && !invalidRange && entries.length === 0 && emptyText && <p role={history.error ? 'alert' : 'status'} className="rounded-lg border p-5 text-sm text-muted-foreground">{emptyText}</p>}
       {entries.map(entry => { const link = safeLink(entry.activeTabUrl); return <article key={entry.id} className="space-y-1 rounded-lg border p-3" data-testid="history-observation"><div className="flex flex-wrap items-start justify-between gap-2"><p className="min-w-0 break-words text-sm font-medium">{getBrowsingActivityTitle(entry.activeTabTitle, entry.activeTabUrl)}</p>{(entry.hasOffTaskObservation || entry.aiCategory === 'non-educational') && <Badge variant="destructive">{entry.hasOffTaskObservation ? 'Off-task observed' : 'Off-task'}{entry.contentCategory ? `: ${entry.contentCategory}` : ''}</Badge>}</div>
         {link ? <a href={link} target="_blank" rel="noopener noreferrer" className="block break-all text-xs text-primary underline">{entry.activeTabUrl}</a> : <p className="break-all text-xs text-muted-foreground">{entry.activeTabUrl || 'No page URL recorded'}</p>}
-        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground"><span data-testid="history-visit-range">{visitTime(entry, timeZone)}</span><span>{entry.estimatedSeconds > 0 ? `~${formatDuration(Math.round(entry.estimatedSeconds))}` : 'Observation only'}</span>{entry.observationCount > 1 && <span>{entry.observationCount} observations</span>}{entry.screenLocked && <span>Focus</span>}{entry.cameraActive && <span>Camera active</span>}</div>
+        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground"><span data-testid="history-visit-range">{visitTime(entry, timeZone)}</span><span>{entry.estimatedSeconds > 0 ? `~${formatDuration(Math.round(entry.estimatedSeconds))}` : 'Duration unavailable'}</span>{!sourceKey && entry.observationCount > 1 && <span>Active tab recorded {entry.observationCount} times</span>}{entry.screenLocked && <span>Focus</span>}{entry.cameraActive && <span>Camera active</span>}</div>
       </article>; })}
       {history.error && entries.length > 0 && <p role="alert" className="text-sm text-destructive">{stateText[state]}</p>}
       {history.error && <Button variant="outline" size="sm" onClick={() => history.refetch()}>Retry history</Button>}

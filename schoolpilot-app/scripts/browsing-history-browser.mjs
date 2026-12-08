@@ -110,7 +110,7 @@ try {
   assert.match(currentRange, /9:00:00/);
   assert.match(currentRange, /9:05:00/);
   assert.match(await historyRows.first().innerText(), /~5m/);
-  assert.match(await historyRows.first().innerText(), /31 observations/);
+  assert.match(await historyRows.first().innerText(), /Active tab recorded 31 times/);
   assert.doesNotMatch(await historyRows.first().innerText(), /300\.004|10\.004/);
   await page.getByText('Showing 1 visit', { exact: true }).waitFor();
   await loadOlder.click();
@@ -212,7 +212,7 @@ try {
   await page.getByText('Current page', { exact: true }).waitFor();
   assert.equal(await blankRows.count(), 0);
   assert.equal(await startDate.inputValue(), '2026-09-01');
-  const artifacts = path.join(root, 'artifacts', 'classpilot-roadmap');
+  const artifacts = process.env.SCHOOLPILOT_TEST_ARTIFACTS || path.join(root, 'artifacts', 'classpilot-roadmap');
   await mkdir(artifacts, { recursive: true });
   await page.screenshot({ path: path.join(artifacts, 'browsing-history.png'), fullPage: true });
   await page.getByLabel('History start date').fill('2026-08-27');

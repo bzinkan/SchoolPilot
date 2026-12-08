@@ -454,6 +454,15 @@ describe("multi-school readiness route hardening", () => {
       firstName: "Foreign",
       lastName: `${TAG} Student`,
       email: `foreign.student@${TAG}-b.example.edu`,
+      gradeLevel: "9",
+      status: "active",
+    }));
+    const zeroActivityStudent = await inSchool(schoolA.id, () => createStudent({
+      schoolId: schoolA.id,
+      firstName: "Zero Activity",
+      lastName: `${TAG} Student`,
+      email: `zero.activity@${TAG}-a.example.edu`,
+      gradeLevel: "3",
       status: "active",
     }));
     const timeZone = schoolA.schoolTimezone || "America/New_York";
@@ -468,6 +477,7 @@ describe("multi-school readiness route hardening", () => {
     const sessionAId = `${TAG}-student-data-session-a`;
     const sessionBId = `${TAG}-student-data-session-b`;
     await asSystem(async () => {
+      await db.execute(sql`UPDATE students SET grade_level = '3rd Grade' WHERE id = ${teacherAStudent.id} AND school_id = ${schoolA.id}`);
       await db.transaction(async tx => {
         await tx.execute(sql`
         INSERT INTO groups (
@@ -610,6 +620,28 @@ describe("multi-school readiness route hardening", () => {
     assert.equal(teacherAggregate.body.students.length, 1);
     assert.equal(teacherAggregate.body.students[0].studentId, teacherAStudent.id);
     assert.equal(teacherAggregate.body.students[0].monitoredSeconds, 20);
+
+    const teacherGrade = await requestJson(
+      "GET", "/classpilot/student-data?scope=mine&gradeLevel=3", undefined, authFor(teacherA, schoolA.id),
+    );
+    assert.equal(teacherGrade.status, 200, JSON.stringify(teacherGrade.body));
+    assert.equal(teacherGrade.body.gradeLevel, "3");
+    assert.deepEqual(teacherGrade.body.availableGrades, ["3"]);
+    assert.deepEqual(teacherGrade.body.students.map((student: any) => student.studentId), [teacherAStudent.id]);
+
+    const schoolGrade = await requestJson("GET", "/classpilot/student-data?gradeLevel=3", undefined, auth);
+    assert.equal(schoolGrade.status, 200, JSON.stringify(schoolGrade.body));
+    assert.deepEqual(new Set(schoolGrade.body.students.map((student: any) => student.studentId)), new Set([
+      teacherAStudent.id, zeroActivityStudent.id,
+    ]));
+    assert.equal(schoolGrade.body.students.length, 2);
+    assert.equal(schoolGrade.body.monitoredSeconds, 20);
+    assert.deepEqual(schoolGrade.body.topDomains, [{ domain: "example.com", seconds: 20 }]);
+    assert.ok(!schoolGrade.body.availableGrades.includes("9"));
+    const mismatchedStudent = await requestJson(
+      "GET", `/classpilot/student-data?gradeLevel=4&studentId=${teacherAStudent.id}`, undefined, auth,
+    );
+    assert.equal(mismatchedStudent.status, 404);
 
     const unauthorizedClass = await requestJson(
       "GET",

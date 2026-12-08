@@ -4,7 +4,7 @@ import { Clock, Download, RefreshCw, Users } from 'lucide-react';
 
 import { Button } from '../../../components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../../components/ui/tabs';
-import StudentHistoryLookup from './StudentHistoryLookup';
+import StudentHistoryLookup, { SelectedStudentHistory } from './StudentHistoryLookup';
 import {
   Dialog,
   DialogContent,
@@ -21,6 +21,7 @@ import {
   normalizeStudentDataScopesResponse,
   studentDataActivityLabel,
   studentDataCsv,
+  studentDataGradeLabel,
   studentDataQueryUrl,
   studentDataScopesQueryUrl,
   studentDataStateLabel,
@@ -37,6 +38,8 @@ const PERIODS = [
 const PROVISIONAL_REFRESH_MS = 30_000;
 const FINAL_REFRESH_MS = 60_000;
 const EMPTY_SCOPES = Object.freeze([]);
+const EMPTY_HISTORY_DATES = Object.freeze({ startDate: '', endDate: '' });
+const VIEW_TAB_CLASS = 'h-8 cursor-pointer border border-input bg-background text-foreground shadow-sm hover:bg-accent data-[state=active]:border-primary data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:hover:bg-primary/90';
 const STUDENT_ROW_HEIGHT = 40;
 const STUDENT_VIEWPORT_HEIGHT = 320;
 const STUDENT_ROW_OVERSCAN = 4;
@@ -318,8 +321,11 @@ export default function StudentDataDialog({
   const [period, setPeriod] = useState('today');
   const [view, setView] = useState('summary');
   const [scopeChoice, setScopeChoice] = useState(null);
+  const [gradeChoice, setGradeChoice] = useState(null);
   const [studentChoice, setStudentChoice] = useState(null);
   const [accessChanged, setAccessChanged] = useState(false);
+  const [directHistory, setDirectHistory] = useState(false);
+  const [historyDateChoice, setHistoryDateChoice] = useState(null);
   const previousAuthorizationContextRef = useRef(null);
   const previousReportContextRef = useRef(null);
   const schoolKey = schoolId || 'no-school';
@@ -400,13 +406,15 @@ export default function StudentDataDialog({
     [chosenScopeKey, scopes, scopesQuery.data?.defaultScopeKey],
   );
 
-  const reportContextKey = selectedScope
+  const scopeContextKey = selectedScope
     ? `${schoolKey}\u0000${viewerKey}\u0000${roleKey}\u0000${selectedScope.key}`
     : null;
+  const gradeLevel = gradeChoice?.scopeContextKey === scopeContextKey ? gradeChoice.gradeLevel : null;
+  const reportContextKey = scopeContextKey && JSON.stringify([scopeContextKey, gradeLevel]);
 
   useEffect(() => {
     const previous = previousReportContextRef.current;
-    if (previous && previous.contextKey !== reportContextKey) {
+    if (previous && previous.contextKey !== scopeContextKey) {
       queryClient.removeQueries({
         queryKey: [
           'classpilot',
@@ -419,17 +427,20 @@ export default function StudentDataDialog({
         ],
       });
     }
-    previousReportContextRef.current = reportContextKey
-      ? { contextKey: reportContextKey, schoolKey, viewerKey, roleKey, scopeKey: selectedScope.key }
+    previousReportContextRef.current = scopeContextKey
+      ? { contextKey: scopeContextKey, schoolKey, viewerKey, roleKey, scopeKey: selectedScope.key }
       : null;
-  }, [queryClient, reportContextKey, roleKey, schoolKey, selectedScope?.key, viewerKey]);
+  }, [queryClient, scopeContextKey, roleKey, schoolKey, selectedScope?.key, viewerKey]);
 
   const selectedStudent = studentChoice?.reportContextKey === reportContextKey
     ? studentChoice.student
     : null;
   const studentId = selectedStudent?.studentId || null;
+  const historyContextKey = JSON.stringify([reportContextKey, studentId, period]);
+  const openStudentHistory = directHistory && Boolean(selectedStudent) && !scopesAccessDenied;
+  const historyDatesChosen = historyDateChoice?.contextKey === historyContextKey;
   const reportUrl = selectedScope
-    ? studentDataQueryUrl({ period, scope: selectedScope, studentId })
+    ? studentDataQueryUrl({ period, scope: selectedScope, gradeLevel, studentId })
     : null;
   const reportQuery = useQuery({
     queryKey: [
@@ -441,6 +452,7 @@ export default function StudentDataDialog({
       'report',
       selectedScope?.key || 'no-scope',
       period,
+      gradeLevel,
       studentId || 'all-students',
     ],
     queryFn: () => apiRequest('GET', reportUrl),
@@ -448,16 +460,18 @@ export default function StudentDataDialog({
       studentId,
       expectedScope: selectedScope,
       expectedPeriod: period,
+      expectedGradeLevel: gradeLevel,
     }),
     enabled: open
-      && view === 'summary'
+      && (view === 'summary' || (openStudentHistory && !historyDatesChosen))
       && !scopesAccessDenied
       && !teacherHasNoAssignedClasses
       && Boolean(selectedScope && reportUrl),
     retry: false,
     staleTime: 0,
     refetchInterval: (query) => (
-      isProvisionalStudentDataState(query.state.data?.dataState)
+      view !== 'summary' ? false
+        : isProvisionalStudentDataState(query.state.data?.dataState)
         ? PROVISIONAL_REFRESH_MS
         : FINAL_REFRESH_MS
     ),
@@ -472,15 +486,31 @@ export default function StudentDataDialog({
   const reportErrorCode = responseCode(reportQuery.error);
   const hasStudents = (report?.students?.length || 0) > 0;
   const hasActivity = Number(report?.monitoredSeconds || 0) > 0;
+  const grades = report?.availableGrades || [];
+  const gradeLabel = gradeLevel ? studentDataGradeLabel(gradeLevel) : null;
+  const scopeLabel = selectedScope?.label || 'Scope';
+  const reportLabel = gradeLabel ? `${scopeLabel} · ${gradeLabel}` : scopeLabel;
+  const initialHistoryDates = report?.range.startLocalDate && report.range.endLocalDate
+    ? { startDate: report.range.startLocalDate, endDate: report.range.endLocalDate }
+    : EMPTY_HISTORY_DATES;
+  const historyDates = historyDatesChosen
+    ? historyDateChoice.dates
+    : initialHistoryDates;
+  const changeHistoryDates = (update, defaultDates = initialHistoryDates) => {
+    setHistoryDateChoice((current) => ({
+      contextKey: historyContextKey,
+      dates: update(current?.contextKey === historyContextKey ? current.dates : defaultDates),
+    }));
+  };
 
   useEffect(() => {
-    if (reportErrorCode !== 'CLASSPILOT_STUDENT_DATA_SCOPE_NOT_FOUND') return undefined;
+    if (view !== 'summary' || reportErrorCode !== 'CLASSPILOT_STUDENT_DATA_SCOPE_NOT_FOUND') return undefined;
     let cancelled = false;
     const deniedScopeKey = selectedScope?.key || null;
     const studentOnlyChange = Boolean(selectedStudent);
     void scopesQuery.refetch().then((result) => {
       if (cancelled) return;
-      setAccessChanged(true);
+      setAccessChanged(studentChoice?.fromHistory ? 'history-student' : true);
       setStudentChoice(null);
       if (deniedScopeKey) {
         queryClient.removeQueries({
@@ -496,6 +526,7 @@ export default function StudentDataDialog({
         });
       }
       if (studentOnlyChange) return;
+      setGradeChoice(null);
       const refreshed = result.data;
       const nextScopeKey = refreshed?.scopes?.some((scope) => scope.key === refreshed.defaultScopeKey)
         && refreshed.defaultScopeKey !== deniedScopeKey
@@ -504,17 +535,46 @@ export default function StudentDataDialog({
       setScopeChoice(nextScopeKey ? { authorizationContextKey, scopeKey: nextScopeKey } : null);
     });
     return () => { cancelled = true; };
-  }, [reportErrorCode]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [reportErrorCode, view]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleOpenChange = (nextOpen) => {
-    if (!nextOpen) setStudentChoice(null);
+    if (!nextOpen) {
+      setStudentChoice(null);
+      setDirectHistory(false);
+      setHistoryDateChoice(null);
+    }
     onOpenChange(nextOpen);
   };
 
   const handleScopeChange = (event) => {
     setAccessChanged(false);
     setStudentChoice(null);
+    setGradeChoice(null);
+    setHistoryDateChoice(null);
     setScopeChoice({ authorizationContextKey, scopeKey: event.target.value });
+  };
+
+  const handleGradeChange = (event) => {
+    setAccessChanged(false);
+    setStudentChoice(null);
+    setHistoryDateChoice(null);
+    setGradeChoice({ scopeContextKey, gradeLevel: event.target.value || null });
+  };
+
+  const handleViewChange = (nextView) => {
+    if (nextView === 'history') {
+      setDirectHistory(Boolean(selectedStudent));
+      if (selectedStudent && !historyDatesChosen && initialHistoryDates.startDate) {
+        setHistoryDateChoice({ contextKey: historyContextKey, dates: initialHistoryDates });
+      }
+    }
+    setView(nextView);
+  };
+
+  const chooseHistoryStudent = (student) => {
+    setAccessChanged(false);
+    setHistoryDateChoice(null);
+    setStudentChoice(student && reportContextKey ? { reportContextKey, student, fromHistory: true } : null);
   };
 
   const handleExport = () => {
@@ -523,7 +583,7 @@ export default function StudentDataDialog({
       ? safeFileSegment(selectedName, 'Student')
       : safeFileSegment(selectedScope.label, 'Scope');
     downloadCsv(
-      `ClassPilot_${suffix}_${period}.csv`,
+      `ClassPilot_${suffix}${gradeLabel ? `_${safeFileSegment(gradeLabel, 'Grade')}` : ''}_${period}.csv`,
       studentDataCsv(report, { period, studentId }),
     );
   };
@@ -548,15 +608,39 @@ export default function StudentDataDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <Tabs value={view} onValueChange={setView} className="py-4">
-          <TabsList aria-label="Student Data views">
-            <TabsTrigger value="summary">Summary</TabsTrigger>
-            <TabsTrigger value="history">Browsing history</TabsTrigger>
+        <Tabs value={view} onValueChange={handleViewChange} className="py-4">
+          <TabsList aria-label="Student Data views" className="h-auto gap-2 bg-transparent p-0">
+            <TabsTrigger value="summary" className={VIEW_TAB_CLASS}>Summary</TabsTrigger>
+            <TabsTrigger value="history" className={VIEW_TAB_CLASS}>Browsing history</TabsTrigger>
           </TabsList>
           <TabsContent value="history" className="mt-4">
-            {schoolId && viewerId ? (
-              <StudentHistoryLookup key={authorizationContextKey} schoolId={schoolId} viewerId={viewerId} viewerRole={viewerRole} />
-            ) : <p role="alert" className="text-sm">Choose a school before looking up browsing history.</p>}
+            {!schoolId || !viewerId ? (
+              <p role="alert" className="text-sm">Choose a school before looking up browsing history.</p>
+            ) : openStudentHistory ? (
+              reportQuery.isPending && !historyDatesChosen ? (
+                <p role="status" className="text-sm">Loading the selected date range…</p>
+              ) : (
+                <SelectedStudentHistory
+                  student={selectedStudent}
+                  dates={historyDates}
+                  onDatesChange={changeHistoryDates}
+                  onChooseAnother={() => {
+                    setDirectHistory(false);
+                    chooseHistoryStudent(null);
+                  }}
+                />
+              )
+            ) : (
+              <StudentHistoryLookup
+                key={authorizationContextKey}
+                schoolId={schoolId}
+                viewerId={viewerId}
+                viewerRole={viewerRole}
+                onStudentChange={chooseHistoryStudent}
+                dates={historyDatesChosen ? historyDates : EMPTY_HISTORY_DATES}
+                onDatesChange={(update) => changeHistoryDates(update, EMPTY_HISTORY_DATES)}
+              />
+            )}
           </TabsContent>
           <TabsContent value="summary" className="mt-4 space-y-4">
           <p className="text-xs text-muted-foreground">Activity time is derived from monitoring heartbeats. Screenshots are not used for time calculations.</p>
@@ -613,6 +697,24 @@ export default function StudentDataDialog({
                   </select>
                 </label>
 
+                <div className="min-w-32 space-y-1">
+                  <label className="block text-sm font-medium" htmlFor="student-data-grade">Grade</label>
+                  <select
+                    id="student-data-grade"
+                    value={gradeLevel || ''}
+                    onChange={handleGradeChange}
+                    className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                  >
+                    <option value="">All grades</option>
+                    {gradeLevel && !grades.includes(gradeLevel) && (
+                      <option value={gradeLevel}>{gradeLabel}</option>
+                    )}
+                    {grades.map((grade) => (
+                      <option key={grade} value={grade}>{studentDataGradeLabel(grade)}</option>
+                    ))}
+                  </select>
+                </div>
+
                 <div className="flex flex-wrap gap-2" aria-label="Student Data period" role="group">
                   {PERIODS.map(({ key, label }) => (
                     <Button
@@ -620,7 +722,10 @@ export default function StudentDataDialog({
                       type="button"
                       variant={period === key ? 'default' : 'outline'}
                       size="sm"
-                      onClick={() => setPeriod(key)}
+                      onClick={() => {
+                        if (key !== period) setHistoryDateChoice(null);
+                        setPeriod(key);
+                      }}
                       aria-pressed={period === key}
                       data-testid={`button-student-data-period-${key}`}
                     >
@@ -638,7 +743,7 @@ export default function StudentDataDialog({
                   onClick={() => setStudentChoice(null)}
                   data-testid="button-student-data-scope-root"
                 >
-                  {selectedScope?.label || 'Scope'}
+                  {reportLabel}
                 </Button>
                 {selectedStudent ? (
                   <>
@@ -655,7 +760,9 @@ export default function StudentDataDialog({
 
               {accessChanged ? (
                 <div className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100" role="status" data-testid="student-data-access-changed">
-                  Your access changed. The authorized class list was refreshed.
+                  {accessChanged === 'history-student'
+                    ? 'This student is outside the selected Summary scope or grade.'
+                    : 'Your access changed. The authorized class list was refreshed.'}
                 </div>
               ) : null}
 
@@ -721,7 +828,7 @@ export default function StudentDataDialog({
                     )
                   ) : !hasStudents ? (
                     <div className="rounded-md border border-border bg-muted/30 p-4" role="status" data-testid="student-data-empty-roster">
-                      <p className="font-medium">{emptyScopeMessage(selectedScope)}</p>
+                      <p className="font-medium">{gradeLabel ? 'No students in this scope match the selected grade.' : emptyScopeMessage(selectedScope)}</p>
                     </div>
                   ) : (
                     <>
@@ -739,14 +846,20 @@ export default function StudentDataDialog({
                           <VirtualStudentRows
                             key={`${reportContextKey}\u0000${period}`}
                             students={report.students}
-                            onSelect={(student) => setStudentChoice({ reportContextKey, student })}
+                            onSelect={(student) => {
+                              setStudentChoice({ reportContextKey, student });
+                              setHistoryDateChoice(initialHistoryDates.startDate ? {
+                                contextKey: JSON.stringify([reportContextKey, student.studentId, period]),
+                                dates: initialHistoryDates,
+                              } : null);
+                            }}
                           />
                         </section>
 
                         <section className="space-y-2">
                           <h4 className="flex items-center gap-1.5 text-sm font-semibold">
                             <Clock className="h-4 w-4 text-blue-600" />
-                            Top Sites &amp; Apps ({selectedScope?.label || 'Scope'})
+                            Top Sites &amp; Apps ({reportLabel})
                           </h4>
                           <ActivityRows
                             activities={report.topActivities}

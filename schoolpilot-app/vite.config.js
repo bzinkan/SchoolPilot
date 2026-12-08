@@ -4,6 +4,7 @@ import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 
 export default defineConfig({
+  cacheDir: process.env.SCHOOLPILOT_VITE_CACHE_DIR,
   plugins: [react(), tailwindcss()],
   build: {
     rollupOptions: {

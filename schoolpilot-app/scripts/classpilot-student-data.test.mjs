@@ -275,6 +275,20 @@ test('canonical query carries one authorized scope and session scope still takes
   );
 });
 
+test('grade is part of the report request, response, and CSV, alongside school-local dates', () => {
+  assert.equal(studentDataQueryUrl({ period: 'week', gradeLevel: '3' }), '/classpilot/student-data?period=week&gradeLevel=3');
+  const payload = {
+    students: [], dataState: 'final', gradeLevel: '3', availableGrades: ['3', '4'],
+    range: { startLocalDate: '2026-03-02', endLocalDate: '2026-03-08', timeZone: 'America/New_York' },
+  };
+  const report = normalizeStudentDataResponse(payload, { expectedGradeLevel: '3' });
+  assert.deepEqual(report.range, payload.range);
+  assert.deepEqual(report.availableGrades, ['3', '4']);
+  assert.match(studentDataCsv(report), /"Grade","Grade 3"/);
+  assert.throws(() => normalizeStudentDataResponse(payload, { expectedGradeLevel: '4' }), { code: 'STUDENT_DATA_GRADE_MISMATCH' });
+  assert.throws(() => normalizeStudentDataResponse({ students: [] }, { expectedGradeLevel: '3' }), { code: 'STUDENT_DATA_GRADE_MISMATCH' });
+});
+
 test('CSV exports scope, freshness, period, revision, and formula-safe rows', () => {
   const csv = studentDataCsv({
     revision: 'revision-7',
