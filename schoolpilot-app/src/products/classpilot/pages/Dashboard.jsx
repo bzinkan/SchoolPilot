@@ -8069,8 +8069,8 @@ ${claimedScreenshotTileRequests.map(request => request.queryKey[1]).join(',')}`;
               // accepted screenshotActiveObservationCadenceV1. StudentTile's
               // `observationActive` escape hatch is deliberately NOT passed alongside it
               // — a student without that capability still captures on the 30-second
-              // background interval, so forcing the 15-second threshold would strand the
-              // tile in a permanent amber "Updating…".
+              // background interval. Forcing a 15-second threshold would mark
+              // ordinary captures as delayed.
               const screenshotCaptureCadence = deriveScreenshotCaptureCadence({
                 student,
                 observationLeaseStatus: claimedTileStatus ?? tileScreenshotObservationStatus,

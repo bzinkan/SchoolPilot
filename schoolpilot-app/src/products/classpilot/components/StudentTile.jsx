@@ -1,9 +1,9 @@
-import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { memo, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { getBrowsingActivityTitle } from "../../../lib/browsing-activity";
 import { Card } from "../../../components/ui/card";
 import { Badge } from "../../../components/ui/badge";
 import { Button } from "../../../components/ui/button";
-import { Monitor, ExternalLink, AlertTriangle, Lock, Unlock, LoaderCircle, Layers, Maximize2, X, List, RotateCcw, EyeOff, UserRound, MessageSquare } from "lucide-react";
+import { Monitor, ExternalLink, AlertTriangle, Clock3, Lock, Unlock, LoaderCircle, Layers, Maximize2, X, List, RotateCcw, EyeOff, UserRound, MessageSquare } from "lucide-react";
 import { Checkbox } from "../../../components/ui/checkbox";
 import {
   deriveScreenshotDisplay,
@@ -295,8 +295,7 @@ function StudentTile({
   );
   // Retention is enforced by the frame itself, on the real clock. Once the hook
   // has expired it there is nothing left to paint, so the preview surface gives
-  // way to the unavailable card instead of holding a frozen frame behind an
-  // amber "Updating…" badge for as long as `freshnessNowMs` stays behind.
+  // way to the unavailable card even if `freshnessNowMs` falls behind.
   const displayableScreenshotPreviewMode = screenshotFrameExpired
     ? null
     : screenshotPreviewMode;
@@ -337,24 +336,23 @@ function StudentTile({
         screenshotDisplay,
         monitoringDisplay: effectiveMonitoringDisplay,
       });
-  const screenshotHealthToneClass = screenshotHealth?.tone === 'warn'
-    ? 'bg-amber-400/90 text-slate-950'
-    : screenshotHealth?.tone === 'ok'
-      ? 'bg-emerald-500/85 text-white'
-      : 'bg-white/15 text-white/80';
-  // A visible preview already proves capture is working, so nothing is badged
-  // over the picture unless something needs attention. The placeholder cards
-  // below keep the full label because they have no picture to speak for them.
-  const screenshotHealthOverlay = screenshotHealth?.tone === 'warn' ? screenshotHealth : null;
+  // The footer timestamps the displayed frame once. Only a separate capture
+  // failure needs a warning icon. Empty previews still show the full reason.
+  const screenshotHealthOverlay = screenshotHealth?.kind === 'failing' ? screenshotHealth : null;
   const screenshotInteractionAvailable = Boolean(
     !monitoringSuppressed
     && !desktopSelected
     && displayableScreenshotPreviewMode
     && onOpenScreenshot,
   );
-  const screenshotCapturedLabel = decodedScreenshotDisplay.observedAtMs === null
-    ? null
-    : SCREENSHOT_TIME_FORMATTER.format(new Date(decodedScreenshotDisplay.observedAtMs));
+  const screenshotCapturedLabel = decodedPreviewMode === 'retained' && decodedScreenshotDisplay.observedAtMs !== null
+    ? SCREENSHOT_TIME_FORMATTER.format(new Date(decodedScreenshotDisplay.observedAtMs))
+    : null;
+  const previewNoteId = useId();
+  const previewNote = [
+    screenshotHealthOverlay?.label,
+    screenshotCapturedLabel && `Last captured at ${screenshotCapturedLabel}`,
+  ].filter(Boolean).join('. ');
   const unavailablePreview = deriveUnavailablePreview(effectiveMonitoringDisplay);
   const hasLastObservation = Number.isFinite(effectiveMonitoringDisplay.observedAtMs)
     && effectiveMonitoringDisplay.observedAtMs > 0;
@@ -936,8 +934,7 @@ function StudentTile({
             />
           </div>
         ) : displayableScreenshotPreviewMode ? (
-          // A same-context preview between 75 and 120 seconds old is visibly
-          // dimmed and timestamped so it is never presented as live.
+          // Keep older, authorized frames dimmed and timestamped until expiry.
           <button
             ref={screenshotButtonRef}
             type="button"
@@ -946,7 +943,8 @@ function StudentTile({
               ? `screenshot-retained-${student.studentId}`
               : `screenshot-current-${student.studentId}`}
             aria-label={`Open large screen preview for ${student.studentName || 'student'}`}
-            title="Open large automatically refreshed screenshot"
+            aria-describedby={previewNote && decodedScreenshotData ? previewNoteId : undefined}
+            title={previewNote || 'Open large automatically refreshed screenshot'}
             disabled={!onOpenScreenshot}
             onClick={(event) => {
               event.stopPropagation();
@@ -978,14 +976,9 @@ function StudentTile({
                 />
               </div>
             ) : null}
-            {decodedPreviewMode === 'retained' ? (
-              <div className="absolute left-2 top-2 rounded-md bg-amber-400 px-2 py-1 text-[11px] font-semibold text-slate-950 shadow" data-testid={`screenshot-updating-${student.studentId}`}>
-                Updating…{screenshotCapturedLabel ? ` · Captured ${screenshotCapturedLabel}` : ''}
-              </div>
-            ) : null}
             {!currentTelemetry ? (
               <div
-                className={`absolute right-2 rounded-md bg-amber-400 px-2 py-1 text-[11px] font-semibold text-slate-950 shadow ${decodedPreviewMode === 'retained' ? 'top-10' : 'top-2'}`}
+                className="absolute right-2 top-2 rounded-md bg-amber-400 px-2 py-1 text-[11px] font-semibold text-slate-950 shadow"
                 data-testid={`screenshot-monitoring-warning-${student.studentId}`}
               >
                 {unavailablePreview.reason}
@@ -1009,12 +1002,15 @@ function StudentTile({
                   <span className="text-xs text-white/90 truncate font-medium">
                     {getBrowsingActivityTitle(decodedScreenshotData.tabTitle, decodedScreenshotData.tabUrl)}
                   </span>
-                  {screenshotHealthOverlay ? (
-                    <span
-                      className={`ml-auto flex-shrink-0 rounded px-1 py-px text-[10px] font-medium ${screenshotHealthToneClass}`}
-                      data-testid={`screenshot-health-${student.studentId}`}
-                    >
-                      {screenshotHealthOverlay.label}
+                  {previewNote ? (
+                    <span className="ml-auto inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded bg-black/65 px-1 py-px text-[10px] font-medium tabular-nums text-white">
+                      <span className="sr-only" id={previewNoteId}>{previewNote}</span>
+                      {screenshotHealthOverlay ? (
+                        <AlertTriangle aria-hidden="true" className="size-3 text-amber-300" data-testid={`screenshot-health-${student.studentId}`} />
+                      ) : <Clock3 aria-hidden="true" className="size-3 text-amber-200" />}
+                      {screenshotCapturedLabel && (
+                        <span aria-hidden="true" data-testid={`screenshot-captured-${student.studentId}`}>{screenshotCapturedLabel}</span>
+                      )}
                     </span>
                   ) : null}
                 </div>
@@ -1025,7 +1021,7 @@ function StudentTile({
           <div className="flex aspect-video items-center justify-center rounded-lg border border-sky-200 bg-sky-50/70 text-center dark:border-sky-900 dark:bg-sky-950/20" data-testid={`screenshot-updating-authority-${student.studentId}`}>
             <div className="px-4">
               <Monitor className="mx-auto mb-2 h-6 w-6 text-sky-600 dark:text-sky-400" />
-              <p className="text-sm font-semibold text-foreground">Updating preview</p>
+              <p className="text-sm font-semibold text-foreground">Preview pending</p>
               <p className="mt-1 text-xs text-muted-foreground">The student remains connected while a preview for the new classroom state arrives.</p>
             </div>
           </div>
@@ -1362,8 +1358,7 @@ const CALLBACK_PROPS = new Set([
 // sees only props, so each mounted tile publishes the display bounds — instants
 // only, never pixels — of the frame it actually painted. Projecting those
 // forward is what turns a tile over when ITS frame ages, instead of holding the
-// last painted DOM, amber "Updating…" badge included, for as long as the props
-// frame's own projection happens to sit still.
+// last painted DOM while the props frame's own projection sits still.
 const PAINTED_FRAME_BOUNDS = new Map();
 
 function paintedFrameProjection(props, nowMs) {

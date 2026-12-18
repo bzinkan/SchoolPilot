@@ -142,7 +142,7 @@ test('authentication progress stays connected while preview authority refreshes 
   assert.equal(signingIn.kind, 'signing_in');
   assert.equal(signingIn.label, 'Signing in');
   assert.equal(signingIn.telemetryCurrent, true);
-  assert.equal(deriveUnavailablePreview(signingIn).reason, 'Updating preview');
+  assert.equal(deriveUnavailablePreview(signingIn).reason, 'Preview pending');
 
   const returning = deriveStudentMonitoringDisplay(monitoredStudent({
     restrictionAuthState: 'returning',
@@ -172,7 +172,7 @@ test('classroom commands queue one targeted preview fallback instead of cohort r
     new URL('../src/products/classpilot/components/StudentTile.jsx', import.meta.url),
     'utf8',
   );
-  assert.match(tileSource, />Updating preview</);
+  assert.match(tileSource, />Preview pending</);
   assert.match(tileSource, /screenshot-updating-authority/);
 });
 
@@ -747,8 +747,8 @@ test('screenshot health chips explain capture state without leaking the raw exte
   assert.match(tileSource, /screenshot-health-/);
   assert.match(
     tileSource,
-    /const screenshotHealthOverlay = screenshotHealth\?\.tone === 'warn' \? screenshotHealth : null/,
-    'a healthy capture state must never badge a visible preview',
+    /const screenshotHealthOverlay = screenshotHealth\?\.kind === 'failing' \? screenshotHealth : null/,
+    'only a capture failure gets a warning icon over the preview',
   );
   assert.match(
     tileSource,
