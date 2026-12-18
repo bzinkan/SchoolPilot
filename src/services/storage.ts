@@ -25,6 +25,8 @@ import { finalizeClassTools } from "./classpilotToolsLifecycle.js";
 import { isLegacyTabFocusStart, focusAssignmentMatches, focusRecord, focusStatusSchema, readFocusAssignment, readFocusCleanup, readFocusOpenIntent,
   readFocusRestriction, withoutClasspilotFocus } from "./classpilotFocus.js";
 import { prepareToolsCommand, persistToolsCommand } from "./classpilotToolsCommands.js";
+import { controlRetryInput, freezeControlRetry, staleControlRetry } from "./classpilotControlRetry.js";
+import { lockControlRetryBindings, commitControlRetry } from "./classpilotControlRetryCommit.js";
 import { eq, and, desc, asc, gt, gte, lt, lte, ilike, or, isNull, isNotNull, inArray, notInArray, getTableColumns, sql, ne, exists, notExists, type SQL, type SQLWrapper } from "drizzle-orm";
 import { randomInt, randomUUID } from "node:crypto";
 import { classpilotNativeEnrollmentTokens, classpilotNativeInstallations, classpilotNativeSessions, type ClasspilotNativeSession } from "../schema/classpilotNative.js";
@@ -20326,11 +20328,14 @@ export async function classpilotStudentRelayMessageAllowed(
       isSuperAdmin = actor?.isSuperAdmin === true;
     }
     if (!membership && !isSuperAdmin) return null;
+    const retry = focusRecord(focusRecord(row.target.result).controlRetryV1);
+    if (retry.retryOf && (!membership || membership.role === "office_staff")) return null;
     if (row.command.teachingSessionId && !await isAuthorizedClasspilotSessionStaff(
       binding.schoolId, row.command.teachingSessionId, row.command.teacherId, database)) return null;
     let contextExpiresAt: Date | undefined;
     if (row.command.supervisionContextId) {
       const [context] = await database.select({ assignedStaffId: classpilotSupervisionContexts.assignedStaffId,
+        revision: classpilotSupervisionContexts.classroomAuthorityRevision,
         endsAt: classpilotSupervisionContexts.endsAt })
         .from(classpilotSupervisionContexts).where(and(
           eq(classpilotSupervisionContexts.id, row.command.supervisionContextId),
@@ -20340,12 +20345,15 @@ export async function classpilotStudentRelayMessageAllowed(
       if (!context || !classpilotSupervisionRelayActorAllowed({ actorId: row.command.teacherId,
         assignedStaffId: context.assignedStaffId, commandType: row.command.commandType,
         activeMembershipRole: membership?.role ?? null, isSuperAdmin })) return null;
+      if (retry.retryOf && (context.assignedStaffId !== row.command.teacherId
+        || String(context.revision) !== retry.contextRevision)) return null;
       contextExpiresAt = context.endsAt;
     }
     const frozen = row.target.result && typeof row.target.result === "object" && !Array.isArray(row.target.result)
       ? row.target.result as Record<string, unknown> : {};
     const revision = frozen.frozenControlRevision ?? frozen.scheduledAuthorityRevision ?? frozen.durableAuthorityRevision;
     const control = await getClasspilotStudentControlState(binding.schoolId, binding.studentId, database);
+    if (retry.retryOf && (!control || control.revision !== retry.revision)) return null;
     const commandPayload = row.command.commandPayload && typeof row.command.commandPayload === "object"
       && !Array.isArray(row.command.commandPayload) ? row.command.commandPayload as Record<string, unknown> : {};
     const persistent = isPersistentClasspilotControl(row.command.commandType)
@@ -21518,7 +21526,8 @@ export async function getPollResponses(
 }
 
 export type CreatePollResponseResult =
-  | { disposition: "created" | "replayed"; response: PollResponse }
+  | { disposition: "created"; response: PollResponse; authority: import("./classpilotActivityAuthority.js").ClasspilotActivityAuthority; contextAuthorityRevision?: string }
+  | { disposition: "replayed"; response: PollResponse }
   | { disposition: "conflict"; response: PollResponse };
 
 /** First-write-wins poll answer authority bound to the poll's command target. */
@@ -21678,7 +21687,9 @@ export async function createPollResponseFirstWrite(options: {
       await recordToolsHistory(tx as unknown as typeof db, { schoolId: options.schoolId, actorId: options.studentId,
         authority: poll.sessionId ? { teachingSessionId: poll.sessionId } : { supervisionContextId: poll.supervisionContextId! } }, "exit_ticket_response", poll.id);
     }
-    return { disposition: "created" as const, response: response! };
+    return { disposition: "created" as const, response: response!,
+      authority: poll.sessionId ? { teachingSessionId: poll.sessionId } : { supervisionContextId: poll.supervisionContextId! },
+      contextAuthorityRevision: supervision ? String(supervision.context.classroomAuthorityRevision) : undefined };
   });
 }
 
@@ -21741,6 +21752,7 @@ function frozenClasspilotCommandTargetResult(
 }
 
 const classpilotCommandAuthorityResultKeys = [
+  "controlRetryV1",
   "serverAuthoritative",
   "exactTabCloseVersion",
   "frozenControlRevision",
@@ -21812,13 +21824,18 @@ export async function createClasspilotCommandWithTargets(
     routineReservation?: import("./classpilotToolsRoutines.js").RoutineReservation;
     /** Server-derived original audience for response-group follow-ups only. */
     originalTargetCommandId?: string;
+    freezeControlRetry?: boolean;
+    retryControlCommandId?: string;
   } = {}
-): Promise<ClasspilotCommandWithTargets> {
+): Promise<ClasspilotCommandWithTargets & { retryStates?: ClasspilotStudentControlState[] }> {
   try {
     return await db.transaction(async (tx) => {
     let authoritativeTargets = targetData;
     let teachingSession: TeachingSession | undefined;
     let classroomContext: ClasspilotSupervisionContext | undefined;
+    const freezeRetry = options.freezeControlRetry && !options.routineReservation && !!controlRetryInput(commandData);
+    if (options.retryControlCommandId && (!options.authority || !freezeRetry || options.authority.actorMayUseAdminAuthority
+      || commandData.targetScope !== "students" || options.pollMutation || options.originalTargetCommandId)) throw staleControlRetry();
     if (options.authority) {
       const authority = options.authority;
       const hasTeachingAuthority = !!authority.teachingSessionId;
@@ -21863,6 +21880,9 @@ export async function createClasspilotCommandWithTargets(
         await lockClasspilotStudentControlAuthorityCohort(authority.schoolId, studentIds, transactionDb);
       } else {
         await lockClasspilotStudentControlAuthorities(authority.schoolId, studentIds, transactionDb);
+      }
+      if (options.retryControlCommandId) {
+        await lockControlRetryBindings(transactionDb, authority.schoolId, authority.actorId, targetData);
       }
       if (hasTeachingAuthority) {
       const [lockedSession] = await tx
@@ -21992,11 +22012,13 @@ export async function createClasspilotCommandWithTargets(
               : "Student extension binding changed before dispatch",
           };
         }
+        if (options.retryControlCommandId && !owner) throw staleControlRetry();
         const result = frozenClasspilotCommandTargetResult(
           commandData,
           target,
           control!.revision
         );
+        if (freezeRetry) return freezeControlRetry({ ...target, result }, control!.revision, undefined, options.retryControlCommandId);
         return result === target.result ? target : { ...target, result };
       });
       } else {
@@ -22023,6 +22045,8 @@ export async function createClasspilotCommandWithTargets(
           commandData = { ...commandData, expiresAt: context.endsAt };
         }
         if (scheduledContextHasClassroomTools(context)) classroomContext = context;
+        if (options.retryControlCommandId && (!classroomContext || authority.contextAuthorityRevision === undefined
+          || context.assignedStaffId !== authority.actorId)) throw staleControlRetry();
         if (authority.contextAuthorityRevision !== undefined) assertScheduledClassroomAuthorityRevision(context, authority.contextAuthorityRevision);
         if (!CLASSPILOT_SUPERVISION_ADMIN_COMMAND_TYPES.has(commandData.commandType)
           && (!classroomContext || context.assignedStaffId !== authority.actorId)) {
@@ -22118,6 +22142,9 @@ export async function createClasspilotCommandWithTargets(
             control!.revision,
             context.classroomAuthorityRevision
           );
+          if (freezeRetry && classroomContext && context.assignedStaffId === authority.actorId) {
+            return freezeControlRetry({ ...target, result }, control!.revision, context.classroomAuthorityRevision, options.retryControlCommandId);
+          }
           return result === target.result ? target : { ...target, result };
         });
       }
@@ -22263,6 +22290,12 @@ export async function createClasspilotCommandWithTargets(
           .values(authoritativeTargets.map((target) => ({ ...target, commandId: command.id })))
           .returning()
       : [];
+
+    if (options.retryControlCommandId) {
+      const retryStates = await commitControlRetry(tx as unknown as typeof db, options.retryControlCommandId,
+        command, targets, options.authority?.contextAuthorityRevision);
+      return { ...command, targets, retryStates };
+    }
 
     if (["activate-tab", "focus-tab", "stop-focus"].includes(command.commandType)
       || (command.commandType === "open-tab" && (command.commandPayload as Record<string, unknown>).focusAfterOpen === true)) {

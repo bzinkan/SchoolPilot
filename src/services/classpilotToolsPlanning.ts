@@ -1,5 +1,5 @@
 import { randomInt } from "node:crypto";
-import { and, desc, eq, inArray, isNull, lt, or } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNull, lt, or } from "drizzle-orm";
 import { schools } from "../schema/core.js";
 import { students, studentAttendance } from "../schema/students.js";
 import { classpilotCommandTargets, polls, pollResponses } from "../schema/classpilot.js";
@@ -92,12 +92,23 @@ export async function readToolsHistoryItem(scope: ToolsScope, kind: "activity" |
   }, true, true);
 }
 
+function activeLesson(scope: ToolsScope, id: string) {
+  return and(toolsWhere(classpilotLessonActivities, scope), eq(classpilotLessonActivities.id, id),
+    isNull(classpilotLessonActivities.endedAt), gt(classpilotLessonActivities.expiresAt, new Date()));
+}
+
+function activePrompt(scope: ToolsScope, id: string) {
+  return and(eq(polls.schoolId, scope.schoolId), eq(polls.id, id), eq(polls.isActive, true), gt(polls.expiresAt, new Date()),
+    scope.authority.teachingSessionId ? eq(polls.sessionId, scope.authority.teachingSessionId)
+      : eq(polls.supervisionContextId, scope.authority.supervisionContextId!));
+}
+
 export async function previewToolsFollowUp(scope: ToolsScope, input: { kind: "work_status" | "answer"; resourceId: string; status?: string; selectedOption?: number }) {
   requireClassToolsPhase(scope.schoolId, 3);
   return withToolsStaff(scope, async database => {
     let startCommandId: string; let chosen: string[];
     if (input.kind === "work_status") {
-      const [activity] = await database.select().from(classpilotLessonActivities).where(and(toolsWhere(classpilotLessonActivities, scope), eq(classpilotLessonActivities.id, input.resourceId))).limit(1);
+      const [activity] = await database.select().from(classpilotLessonActivities).where(activeLesson(scope, input.resourceId)).limit(1);
       if (!activity) throw toolsError("Lesson activity not found", "ACTIVITY_NOT_FOUND", 404);
       startCommandId = activity.startCommandId;
       const rows = await database.select().from(classpilotLessonProgress).where(and(eq(classpilotLessonProgress.schoolId, scope.schoolId), eq(classpilotLessonProgress.lessonActivityId, activity.id)));
@@ -107,8 +118,7 @@ export async function previewToolsFollowUp(scope: ToolsScope, input: { kind: "wo
         chosen = targets.filter(target => !rows.some(row => row.studentId === target.id && row.status !== "not_reported")).map(target => target.id);
       }
     } else {
-      const [prompt] = await database.select().from(polls).where(and(eq(polls.schoolId, scope.schoolId), eq(polls.id, input.resourceId),
-        scope.authority.teachingSessionId ? eq(polls.sessionId, scope.authority.teachingSessionId) : eq(polls.supervisionContextId, scope.authority.supervisionContextId!))).limit(1);
+      const [prompt] = await database.select().from(polls).where(activePrompt(scope, input.resourceId)).limit(1);
       if (!prompt?.startCommandId || prompt.responseType !== "choice" || !Number.isInteger(input.selectedOption)) throw toolsError("Select an answer group", "PROMPT_GROUP_INVALID", 400);
       startCommandId = prompt.startCommandId;
       chosen = (await database.select({ id: pollResponses.studentId }).from(pollResponses).where(and(eq(pollResponses.schoolId, scope.schoolId), eq(pollResponses.pollId, prompt.id), eq(pollResponses.selectedOption, input.selectedOption!), isNull(pollResponses.supersededAt)))).map(row => row.id);
@@ -127,8 +137,8 @@ export async function sendToolsFollowUp(scope: ToolsScope, input: { kind: "work_
   requireClassToolsPhase(scope.schoolId, 3);
   const prepared = await withToolsStaff(scope, async database => {
     const [resource] = input.kind === "work_status"
-      ? await database.select({ startCommandId: classpilotLessonActivities.startCommandId }).from(classpilotLessonActivities).where(and(toolsWhere(classpilotLessonActivities, scope), eq(classpilotLessonActivities.id, input.resourceId))).limit(1)
-      : await database.select({ startCommandId: polls.startCommandId }).from(polls).where(and(eq(polls.schoolId, scope.schoolId), eq(polls.id, input.resourceId), scope.authority.teachingSessionId ? eq(polls.sessionId, scope.authority.teachingSessionId) : eq(polls.supervisionContextId, scope.authority.supervisionContextId!))).limit(1);
+      ? await database.select({ startCommandId: classpilotLessonActivities.startCommandId }).from(classpilotLessonActivities).where(activeLesson(scope, input.resourceId)).limit(1)
+      : await database.select({ startCommandId: polls.startCommandId }).from(polls).where(activePrompt(scope, input.resourceId)).limit(1);
     if (!resource?.startCommandId) throw toolsError("Original activity is no longer available", "FOLLOW_UP_UNAVAILABLE", 404);
     const original = await database.select({ studentId: classpilotCommandTargets.studentId, firstName: students.firstName, lastName: students.lastName }).from(classpilotCommandTargets)
       .innerJoin(students, and(eq(students.id, classpilotCommandTargets.studentId), eq(students.schoolId, scope.schoolId)))

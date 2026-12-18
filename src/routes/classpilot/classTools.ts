@@ -16,7 +16,7 @@ import { toolsError, type ToolsScope, type ToolsStudentScope } from "../../servi
 import { studentSessionRateLimitKey } from "./chat.js";
 import { classToolsPhase } from "../../config/classpilotClassTools.js";
 import { readClasspilotRealtimeStatusBatch, classpilotRealtimeFresh } from "../../services/classpilotRealtimeStatus.js";
-import { startRoutine, advanceRoutine } from "../../services/classpilotToolsRoutines.js";
+import { startRoutine, advanceRoutine, previewRoutineRetry } from "../../services/classpilotToolsRoutines.js";
 
 const router = Router();
 const staffAuth = [authenticate, requireSchoolContext, requireClasspilotEntitlement, requireClasspilotFullMonitoring, requireRole("teacher", "admin", "school_admin", "office_staff")] as const;
@@ -104,9 +104,15 @@ router.post("/class-tools/routines", ...staffAuth, endpoint(async (req, res) => 
   const routine = await startRoutine(scope, input.templateId, input.targetStudentIds);
   await changed(scope); res.status(201).json({ routine });
 }));
+router.post("/class-tools/routines/:id/retry-preview", ...staffAuth, endpoint(async (req, res) => {
+  const input = z.object({ expectedRevision: toolRevision, step: z.number().int().min(0).max(19) }).strict().parse(req.body.data);
+  res.set("Cache-Control", "no-store").json(await previewRoutineRetry(staffScope(req, res), toolId.parse(req.params.id), input));
+}));
 router.post("/class-tools/routines/:id", ...staffAuth, endpoint(async (req, res) => {
   const scope = staffScope(req, res);
-  const input = z.object({ action: z.enum(["next", "launch", "skip", "retry", "end"]), expectedRevision: toolRevision, step: z.number().int().min(0).max(19).optional() }).strict().parse(req.body.data);
+  const input = z.object({ action: z.enum(["next", "launch", "skip", "retry", "end"]), expectedRevision: toolRevision,
+    step: z.number().int().min(0).max(19).optional(), targetStudentIds: z.array(toolId).min(1).max(500).optional(),
+  }).strict().refine(body => body.targetStudentIds === undefined || body.action === "retry").parse(req.body.data);
   const result = await advanceRoutine(scope, toolId.parse(req.params.id), input);
   await changed(scope); res.json(result);
 }));

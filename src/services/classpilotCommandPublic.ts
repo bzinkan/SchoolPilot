@@ -1,5 +1,6 @@
 import { classpilotCommandDeliveryPolicy } from "./classpilotCommandDelivery.js";
 import { readFocusOpenIntent } from "./classpilotFocus.js";
+import { controlRetryEligible } from "./classpilotControlRetry.js";
 
 const protectedFocusKeys = new Set(["focusAssignmentV1", "focusOpenIntentV1", "focusStatusV1", "focusExactAuthorityV1", "focusCleanupV1", "classroomAccessV1", "classroomMaterials"]);
 
@@ -29,7 +30,7 @@ function stripInternalTargetIdentifiers(value: unknown): unknown {
     }
     // Public continuation status is derived only from the private persisted
     // intent. Ignore any old or incoming client field regardless of key order.
-    if (key === "followUp") continue;
+    if (key === "followUp" || key === "controlRetryV1" || key === "retryEligible") continue;
     if (isInternalTargetKey(key)) continue;
     safe[key] = stripInternalTargetIdentifiers(entry);
   }
@@ -45,11 +46,20 @@ function stripInternalTargetIdentifiers(value: unknown): unknown {
  * and authenticated student-session identifiers are internal routing details;
  * staff controls and status updates are keyed by the frozen roster student id.
  */
-export function publicClasspilotCommand(command: any): Record<string, any> {
+export function publicClasspilotCommand(command: any, actorId?: string): Record<string, any> {
   const safe = stripInternalTargetIdentifiers(command);
   if (!safe || typeof safe !== "object" || Array.isArray(safe)) return {};
   const result = safe as Record<string, any>;
   if (typeof result.commandType === "string") {
+    if (Array.isArray(result.targets)) {
+      const now = Date.now();
+      for (const [index, target] of result.targets.entries()) {
+        if (target?.status === "failed") {
+          target.retryEligible = (actorId === undefined || command.teacherId === actorId)
+            && controlRetryEligible(command, command.targets[index], now);
+        }
+      }
+    }
     result.deliveryPolicy = result.commandType === "lock-screen"
       && result.commandPayload?.currentPage === true
       ? "transient_action"

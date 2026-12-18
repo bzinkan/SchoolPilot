@@ -7,19 +7,46 @@ import { sendToStudentBindingLocal, broadcastToStaffContextLocal, broadcastToSta
 import { publishWS, publishWSBatch } from "../realtime/ws-redis.js";
 import { requireScheduledClassroomContext } from "./classpilotActivityAuthority.js";
 import type { ToolsScope } from "./classpilotToolsAuthority.js";
+import { runWithTenantContext } from "../middleware/tenantContext.js";
+import { runWithoutTenantContext } from "../db/tenantContext.js";
 
-export async function publishClassToolsChanged(scope: ToolsScope, studentIds: string[]) {
+type StaffScope = Pick<ToolsScope, "schoolId" | "authority" | "contextAuthorityRevision">;
+
+async function notifyStaff(scope: StaffScope) {
   const data = { type: "class-tools-updated", schoolId: scope.schoolId, ...scope.authority };
   if (scope.authority.teachingSessionId) {
     broadcastToStaffSessionLocal(scope.schoolId, scope.authority.teachingSessionId, data);
     await publishWS({ kind: "staff-session", schoolId: scope.schoolId, sessionId: scope.authority.teachingSessionId }, data);
   } else {
-    const context = await requireScheduledClassroomContext({ schoolId: scope.schoolId, supervisionContextId: scope.authority.supervisionContextId! });
+    const context = await requireScheduledClassroomContext({ schoolId: scope.schoolId,
+      supervisionContextId: scope.authority.supervisionContextId!, contextAuthorityRevision: scope.contextAuthorityRevision });
     const revision = String(context.classroomAuthorityRevision);
     const event = { ...data, contextAuthorityRevision: revision };
     broadcastToStaffContextLocal(scope.schoolId, context.id, event, context.assignedStaffId, revision);
     await publishWS({ kind: "staff-context", schoolId: scope.schoolId, supervisionContextId: context.id, assignedStaffId: context.assignedStaffId, contextAuthorityRevision: revision }, event);
   }
+}
+
+// A class can answer all at once. Send a single staff-only hint per burst,
+// after commit, without retaining response data or re-pushing student state.
+const pendingResults = new Set<string>();
+export function queuePollResultsChanged({ schoolId, authority, contextAuthorityRevision }: StaffScope) {
+  const key = JSON.stringify([schoolId, authority.teachingSessionId, authority.supervisionContextId, contextAuthorityRevision]);
+  if (pendingResults.has(key)) return;
+  pendingResults.add(key);
+  runWithoutTenantContext(() => {
+    const timer = setTimeout(() => {
+      pendingResults.delete(key);
+      void runWithTenantContext({ schoolId }, () => notifyStaff({ schoolId, authority, contextAuthorityRevision }))
+        .catch(() => { /* Periodic classroom reconciliation recovers missed hints. */ });
+    }, 100);
+    timer.unref();
+  });
+}
+
+export async function publishClassToolsChanged(scope: ToolsScope, studentIds: string[]) {
+  await notifyStaff(scope);
+  if (!studentIds.length) return;
   const bindings = await getActiveSessionsForStudents(scope.schoolId, [...new Set(studentIds)]);
   const deliveries = await withClasspilotStudentControlDeliveryBatch(scope.schoolId, bindings,
     binding => binding.studentId, async binding => {

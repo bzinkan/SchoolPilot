@@ -225,6 +225,69 @@ test("all-course Classroom access preview keeps exact class ownership and reject
   finally { process.env.CLASSPILOT_CAP_CLASSROOM_FOCUS_SCOPE_V1 = disabled; }
 });
 
+test("a retry resyncs only the original teacher's failed persistent controls, once per failed receipt", async () => {
+  const start = await preview(owner, { ...request(), targetStudentIds: [studentId, secondStudentId],
+    commandType: "limit-tabs", commandPayload: { maxTabs: 3 } }, school.id, "/api/classpilot/commands");
+  assert.equal(start.status, 201, JSON.stringify(start.body));
+  const sourceId = (start.body as { command: { id: string } }).command.id;
+  const path = `/api/classpilot/commands/${sourceId}/retry`;
+  const retry = (body = request()) => preview(owner, body, school.id, path);
+  assert.equal((await retry()).status, 409, "a pending receipt is never retried");
+
+  const state = (id: string) => inTenant({ schoolId: school.id }, () => storage.getClasspilotStudentControlState(school.id, id));
+  await inTenant({ schoolId: school.id }, async () => {
+    for (const id of [studentId, secondStudentId]) {
+      const ack = await storage.persistClasspilotCommandTargetAck({
+        schoolId: school.id, studentId: id, ...studentBindings.get(id)!, commandId: sourceId,
+        ackState: id === studentId ? "failed" : "completed",
+        result: { controlRetryV1: { revision: 999, retriedBy: "forged" }, retryEligible: true },
+      });
+      assert.equal(ack.disposition, "applied");
+    }
+  });
+  const failed = await state(studentId);
+  const completed = await state(secondStudentId);
+  assert.ok(failed && completed);
+  assert.equal((await preview(null, request(), school.id, path)).status, 401);
+  assert.equal((await preview(owner, request(), otherSchool.id, path)).status, 404);
+  assert.equal((await preview(observer, request(), school.id, path)).status, 404);
+  assert.equal((await preview(otherTeacher, request(), school.id, path)).status, 404);
+  assert.equal((await preview(owner, { ...request(), commandPayload: { maxTabs: 1 } }, school.id, path)).status, 400);
+  assert.equal((await retry({ ...request(), targetStudentIds: [foreignStudentId] })).status, 409);
+  assert.equal((await retry({ ...request(), targetStudentIds: [studentId, secondStudentId] })).status, 409);
+  assert.deepEqual(await state(studentId), failed, "a rejected mixed request cannot change the failed recipient");
+
+  const attempts = await Promise.all([retry(), retry()]);
+  assert.deepEqual(attempts.map(row => row.status).sort(), [201, 409], JSON.stringify(attempts));
+  const success = attempts.find(row => row.status === 201)!;
+  const receipt = (success.body as { command: { id: string; targets: { studentId: string }[] } }).command;
+  assert.notEqual(receipt.id, sourceId);
+  assert.deepEqual(receipt.targets.map(row => row.studentId), [studentId]);
+  assert.doesNotMatch(JSON.stringify(success.body), /studentSessionId|deviceId|controlRetryV1/);
+  const current = await state(studentId);
+  assert.equal(current?.sourceCommandId, receipt.id);
+  assert.equal(current?.revision, failed.revision + 1);
+  assert.deepEqual(current?.desiredState, failed.desiredState);
+  assert.deepEqual(current?.hardExpiresAt, failed.hardExpiresAt);
+  assert.deepEqual(await state(secondStudentId), completed);
+
+  const old = await inTenant({ schoolId: school.id }, () => storage.getClasspilotCommandByIdAndSchool(sourceId, school.id));
+  assert.equal(old?.targets.find(row => row.studentId === studentId)?.status, "failed");
+  const { publicClasspilotCommand } = await import("../src/services/classpilotCommandPublic.js");
+  assert.equal(publicClasspilotCommand(old).targets.find((row: { studentId: string }) => row.studentId === studentId).retryEligible, false);
+  assert.equal((await retry()).status, 409);
+  // A newer teacher choice must win even after the new receipt itself fails.
+  await inTenant({ schoolId: school.id }, () => storage.persistClasspilotCommandTargetAck({
+    schoolId: school.id, studentId, ...studentBindings.get(studentId)!, commandId: receipt.id, ackState: "failed",
+  }));
+  const clear = await preview(owner, { ...request(), targetStudentIds: [studentId, secondStudentId],
+    commandType: "limit-tabs", commandPayload: { maxTabs: null } }, school.id, "/api/classpilot/commands");
+  assert.equal(clear.status, 201);
+  const cleared = await state(studentId);
+  assert.equal((await preview(owner, request(), school.id, `/api/classpilot/commands/${receipt.id}/retry`)).status, 409);
+  assert.deepEqual(await state(studentId), cleared);
+});
+
 test("real command persistence keeps each student's compiled materials separate and freezes reviewed path changes", async () => {
   const { CLASSROOM_FOCUS_BASE_DOMAINS } = await import("../src/services/classroomFocusScope.js");
   const { previewStudentClassroomAccess } = await import("../src/services/classpilotStudentClassroomAccess.js");

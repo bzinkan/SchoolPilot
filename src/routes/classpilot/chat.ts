@@ -1,6 +1,6 @@
 import { privateChatMessageLifecycle, teacherPrivateChatLifecycles, projectPrivateChatMessages } from "../../services/classpilotPrivateChatLifecycle.js";
 import { classToolsPhase } from "../../config/classpilotClassTools.js";
-import { publishClassToolsChanged } from "../../services/classpilotToolsEvents.js";
+import { publishClassToolsChanged, queuePollResultsChanged } from "../../services/classpilotToolsEvents.js";
 import crypto from "crypto";
 import { Router, type Request, type Response } from "express";
 import rateLimit, { ipKeyGenerator } from "express-rate-limit";
@@ -970,6 +970,9 @@ router.post("/polls/:pollId/respond", requireDeviceAuth, pollResponseLimiter, re
       supervisionContextId: typeof req.body.supervisionContextId === "string" ? req.body.supervisionContextId : undefined,
       studentControlRevision: req.body.studentControlRevision,
     });
+    if (result.disposition === "created") {
+      queuePollResultsChanged({ schoolId, authority: result.authority, contextAuthorityRevision: result.contextAuthorityRevision });
+    }
     if (result.disposition === "created" && textResponse) void scanStudentChatMessage({ schoolId, studentId, deviceId, messageId: result.response.id,
       content: textResponse }, { mode: () => "off" });
     const { deviceId: _deviceId, ...response } = result.response;

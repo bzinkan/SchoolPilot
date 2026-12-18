@@ -89,7 +89,20 @@ export async function completeRoutineCommand(database: typeof db, command: Class
   await recordToolsHistory(database, scope, reservation.replayCommandId ? "routine_step_retried" : "routine_step_attempted", run.id, { step: reservation.step, commandId: command.id });
 }
 
-export async function advanceRoutine(scope: ToolsScope, id: string, input: { action: "next" | "launch" | "skip" | "retry" | "end"; expectedRevision: number; step?: number }) {
+export async function previewRoutineRetry(scope: ToolsScope, id: string, input: { expectedRevision: number; step: number }) {
+  requireClassToolsPhase(scope.schoolId, 5);
+  return withToolsStaff(scope, async database => {
+    const run = await currentRun(database, scope, id, input.expectedRevision);
+    const retry = await retryTargets(database, scope, run, input.step);
+    const roster = await toolsRoster(scope, database);
+    const names = new Map(roster.map(row => [row.studentId, `${row.firstName} ${row.lastName}`]));
+    return { recipients: retry.targets.map(({ studentId }) => ({
+      studentId, name: names.get(studentId) ?? "Student no longer in this classroom",
+    })) };
+  });
+}
+
+export async function advanceRoutine(scope: ToolsScope, id: string, input: { action: "next" | "launch" | "skip" | "retry" | "end"; expectedRevision: number; step?: number; targetStudentIds?: string[] }) {
   requireClassToolsPhase(scope.schoolId, 5);
   const prepared = await withToolsStaff(scope, async database => {
     const run = await currentRun(database, scope, id, input.expectedRevision);
@@ -108,6 +121,13 @@ export async function advanceRoutine(scope: ToolsScope, id: string, input: { act
     }
     if (input.action === "launch" && (!prompt || !run.outcomes.some(row => row.step === index && row.state === "prepared"))) throw toolsError("Prepare this response prompt first", "ROUTINE_PROMPT_NOT_PREPARED");
     const retry = input.action === "retry" ? await retryTargets(database, scope, run, index) : null;
+    if (input.targetStudentIds) {
+      const reviewed = new Set(input.targetStudentIds);
+      if (!retry || reviewed.size !== input.targetStudentIds.length || reviewed.size !== retry.targets.length ||
+          retry.targets.some(target => !reviewed.has(target.studentId))) {
+        throw toolsError("Retry recipients changed. Review the step again.", "ROUTINE_RETRY_UNAVAILABLE");
+      }
+    }
     return { run, index, command: commandFor(step), retry };
   });
   if (!prepared) return { ok: true };

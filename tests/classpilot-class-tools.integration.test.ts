@@ -152,6 +152,14 @@ test("lesson checklist edits retain only unchanged items without changing explic
   assert.deepEqual(updated.progress.completedItemIds, ["a"]); assert.equal(updated.progress.status, "working");
   await assert.rejects(inSchool(async () => classTools.updateLessonProgress(await studentScope(), { activityId: activity.activityId, expectedRevision: 1, status: "finished" })), rejection("PROGRESS_REVISION_CONFLICT"));
   await createCommand("lesson-activity", { action: "start", title: "Next task", instructions: "", resources: [], checklist: [] });
+  const planning = await import("../src/services/classpilotToolsPlanning.js");
+  await assert.rejects(inSchool(() => planning.previewToolsFollowUp(staffScope(), {
+    kind: "work_status", resourceId: activity.activityId, status: "working",
+  })), rejection("ACTIVITY_NOT_FOUND"));
+  await assert.rejects(inSchool(() => planning.sendToolsFollowUp(staffScope(), {
+    kind: "work_status", resourceId: activity.activityId, targetStudentIds: [ids.student],
+    commandType: "teacher-message", commandPayload: { message: "This should not send" },
+  })), rejection("FOLLOW_UP_UNAVAILABLE"));
   assert.equal((await snapshot())!.activity!.progress.status, "not_reported");
   assert.equal((await snapshot())!.help, null);
 });
@@ -189,7 +197,10 @@ test("short-text prompts race with polls, retain the first submission, and close
     await createCommand("poll", first, { pollMutation: first });
   }
   const bound = await action();
-  assert.equal((await inSchool(() => storage.createPollResponseFirstWrite({ ...bound, pollId: firstId, textResponse: "Equivalent fractions" }))).disposition, "created");
+  const created = await inSchool(() => storage.createPollResponseFirstWrite({ ...bound, pollId: firstId, textResponse: "Equivalent fractions" }));
+  assert.equal(created.disposition, "created");
+  assert.deepEqual(created.authority, { supervisionContextId: context.id });
+  assert.equal(created.contextAuthorityRevision, String(context.classroomAuthorityRevision));
   assert.equal((await inSchool(() => storage.createPollResponseFirstWrite({ ...bound, pollId: firstId, textResponse: "Equivalent fractions" }))).disposition, "replayed");
   assert.equal((await inSchool(() => storage.createPollResponseFirstWrite({ ...bound, pollId: firstId, textResponse: "Changed answer" }))).disposition, "conflict");
   assert.equal((await inSchool(() => classTools.readToolsPresentation(staffScope()))).poll, null);
@@ -230,6 +241,14 @@ test("an eligible lesson retry restores only its original exact binding", async 
   const original = await createCommand("lesson-activity", { action: "start", ...content }, { routineReservation: { runId:run.id,expectedRevision:1,step:0 } });
   await statement(sql`UPDATE classpilot_command_targets SET status='failed' WHERE school_id=${ids.school} AND command_id=${original.id}`);
   assert.equal((await snapshot())!.activity, null);
+  const review = await inSchool(() => routines.previewRoutineRetry(staffScope(), run.id, { expectedRevision: 2, step: 0 }));
+  assert.deepEqual(review.recipients.map(row => row.studentId), [ids.student]);
+  assert.equal(JSON.stringify(review).includes('deviceId'), false);
+  await assert.rejects(inSchool(() => routines.previewRoutineRetry(staffScope(), run.id, { expectedRevision: 1, step: 0 })),
+    rejection("ROUTINE_REVISION_CONFLICT"));
+  await assert.rejects(inSchool(() => routines.advanceRoutine(staffScope(), run.id, {
+    action: "retry", expectedRevision: 2, step: 0, targetStudentIds: [randomUUID()],
+  })), rejection("ROUTINE_RETRY_UNAVAILABLE"));
   await createCommand("lesson-activity", { action:"start",...content }, { routineReservation: {runId:run.id,expectedRevision:2,step:0,replayCommandId:original.id} });
   assert.equal((await snapshot())!.activity!.title, "Retry lesson");
   assert.equal((await inSchool(() => classTools.readClassTools(staffScope()))).routine!.currentStep, 1);

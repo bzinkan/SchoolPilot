@@ -27,7 +27,7 @@
     "test:classpilot-coverage-workflow": "node --test scripts/coverage-supervision-workflow-browser.test.mjs scripts/supervision-session-review-browser.test.mjs",
     "test:classpilot-recipient-freeze": "node --test scripts/classpilot-recipient-freeze.test.mjs",
     "test:classpilot-messages-roster-browser": "node --test --test-concurrency=1 scripts/classpilot-message-alert-browser.test.mjs scripts/classpilot-messages-roster-browser.test.mjs",
-    "test:classpilot-dashboard-isolation": "node --test scripts/classpilot-dashboard-isolation.test.mjs scripts/classpilot-read-recovery.test.mjs",
+    "test:classpilot-dashboard-isolation": "node --test scripts/classpilot-dashboard-isolation.test.mjs scripts/classpilot-read-recovery.test.mjs scripts/classpilot-roster-controls.test.mjs scripts/classpilot-last-delivery.test.mjs",
     "test:classpilot-student-data": "node --test scripts/classpilot-student-data.test.mjs",
     "test:classpilot-student-data-browser": "node scripts/classpilot-student-data-browser.mjs",
     "test:classpilot-browsing-history-browser": "node --test scripts/browsing-activity.test.mjs && node scripts/run-browsing-history-browser.mjs",
