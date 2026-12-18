@@ -1,10 +1,80 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { acceptsToolsUpdate, classroomSubscriptionReady, createToolsRefreshQueue, currentPromptTotals } from '../src/products/classpilot/lib/classroomUpdates.js';
 import { createClasspilotScreenshotQueue, withClasspilotReadDeadline, withClasspilotLeaseDeadline,
   createClasspilotTransportMonitor, classpilotSnapshotRequest, stepClasspilotPreviewRecovery, selectClasspilotFastStudents } from '../src/products/classpilot/lib/classpilotRecovery.js';
 
 const deferred = () => { let resolve; const promise = new Promise(done => { resolve = done; }); return { promise, resolve }; };
 const turn = () => new Promise(resolve => setTimeout(resolve, 0));
+
+test('a healthy transport requires the active classroom and tenure before slowing reconciliation', () => {
+  const state = {
+    wsConnected: true, wsAuthenticated: true, transportHealthy: true, activityId: 'period', scopeKey: 'period:2',
+    subscription: { status: 'active', sessionId: 'period', scopeKey: 'period:2' },
+  };
+  assert.equal(classroomSubscriptionReady(state), true);
+  for (const mismatch of [{ scopeKey: 'period:1' }, { activityId: 'different' }, { wsAuthenticated: false },
+    { wsConnected: false }, { transportHealthy: false }, { subscription: { ...state.subscription, status: 'retrying' } }]) {
+    assert.equal(classroomSubscriptionReady({ ...state, ...mismatch }), false);
+  }
+  const session = { schoolId: 'school', teachingSessionId: 'period' };
+  const room = { schoolId: 'school', supervisionContextId: 'room', contextAuthorityRevision: '2' };
+  assert.equal(acceptsToolsUpdate(session, 'school', { teachingSessionId: 'period' }), true);
+  assert.equal(acceptsToolsUpdate(session, 'another', { teachingSessionId: 'period' }), false);
+  assert.equal(acceptsToolsUpdate(session, 'school', { teachingSessionId: 'next' }), false);
+  assert.equal(acceptsToolsUpdate(room, 'school', { supervisionContextId: 'room' }, 2), true);
+  assert.equal(acceptsToolsUpdate(room, 'school', { supervisionContextId: 'room' }, '1'), false);
+  assert.equal(acceptsToolsUpdate(room, 'school', { supervisionContextId: 'room' }, undefined), false);
+});
+
+test('poll summary uses only the active prompt and never includes individual answers', () => {
+  const state = { prompt: { id: 'poll', options: ['A', 'B'] },
+    responses: [{ studentId: 'one', selectedOption: 1 }, { studentId: 'two', selectedOption: 1 }] };
+  assert.equal(currentPromptTotals(state, 'different'), null);
+  assert.equal(currentPromptTotals(null, 'poll'), null);
+  assert.deepEqual(currentPromptTotals(state, 'poll'), {
+    results: [{ option: 0, count: 0 }, { option: 1, count: 2 }], totalResponses: 2,
+  });
+});
+
+test('a failed read cannot reject a command or stall the next classroom refresh', async context => {
+  const tick = queueClock(context);
+  let reads = 0;
+  const queue = createToolsRefreshQueue(async () => { if (++reads === 1) throw new Error('Transient'); });
+  const first = queue.enqueue();
+  await tick(125);
+  await first;
+  const second = queue.enqueue();
+  await tick(125);
+  await second;
+  assert.equal(reads, 2);
+});
+
+test('tool updates coalesce a burst, retain one trailing refresh and cancel pending reads on switch', async context => {
+  const tick = queueClock(context);
+  const gate = deferred();
+  let reads = 0;
+  const queue = createToolsRefreshQueue(async () => { if (++reads === 1) await gate.promise; });
+  const first = queue.enqueue();
+  for (let i = 0; i < 100; i++) assert.equal(queue.enqueue(), first);
+  await tick(125);
+  assert.equal(reads, 1);
+  const next = queue.enqueue();
+  assert.notEqual(next, first);
+  for (let i = 0; i < 100; i++) assert.equal(queue.enqueue(), next);
+  await tick(500);
+  assert.equal(reads, 1);
+  gate.resolve();
+  await first;
+  await tick(125);
+  await next;
+  assert.equal(reads, 2);
+  const discarded = queue.enqueue();
+  queue.clear();
+  await discarded;
+  await tick(500);
+  assert.equal(reads, 2);
+});
 
 async function flushQueue() {
   for (let index = 0; index < 12; index += 1) await Promise.resolve();

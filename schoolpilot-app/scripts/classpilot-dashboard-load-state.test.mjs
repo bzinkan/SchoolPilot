@@ -7206,6 +7206,11 @@ test('Class tools integrates support, activities and manual routines without cov
       if(pathname.endsWith('/questions/question-one')) toolsState.questions[0]={...toolsState.questions[0],...body.data,revision:2};
       if(pathname.endsWith('/templates')) toolsState.templates.push({...body.data,id:'template-one',revision:1});
       if(pathname.endsWith('/follow-up-preview')) return route.fulfill({json:{recipients:[{studentId:STUDENT_ID,name:'Alex Student',available:true}]}});
+      if(pathname.endsWith('/routines/run-one/retry-preview')) return route.fulfill({json:{recipients:[{studentId:STUDENT_ID,name:'Alex Student'}]}});
+      if(pathname.endsWith('/routines/run-one')) {
+        toolsState.routine = null;
+        toolsState.routineOutcomes = [];
+      }
       if(pathname.endsWith('/follow-up')) return route.fulfill({json:{command:{targets:[{studentId:STUDENT_ID,studentName:'Alex Student',status:'completed'}]}}});
       return route.fulfill({json:{ok:true}});
     }
@@ -7231,6 +7236,27 @@ test('Class tools integrates support, activities and manual routines without cov
   await page.getByRole('region',{name:'Follow-up recipients'}).getByTestId('class-tools-delivery').filter({hasText:'1 reached'}).waitFor();
   assert.deepEqual(writes.find(write=>write.pathname.endsWith('/follow-up')).body.data,{kind:'work_status',resourceId:'lesson-one',targetStudentIds:[STUDENT_ID],commandType:'teacher-message',commandPayload:{message:'Try the worked example.'}});
   await page.getByRole('region',{name:'Follow-up recipients'}).getByRole('button',{name:'Close',exact:true}).click();
+  await page.getByRole('button',{name:'Edit instructions', exact:true}).click();
+  const panel = page.getByTestId('class-tools-panel');
+  await panel.getByLabel('Activity title', { exact: true }).fill('Unpublished draft');
+  toolsState.activity = { ...toolsState.activity, title: 'New directions', revision: 2 };
+  await fixture.harness.sendWebSocketMessage({ type: 'class-tools-updated', schoolId: SCHOOL_ID, teachingSessionId: OWN_SESSION_ID });
+  await panel.getByText('This lesson changed or ended.', { exact: false }).waitFor();
+  assert.equal(await panel.getByLabel('Activity title', { exact: true }).inputValue(), 'Unpublished draft');
+  assert.equal(await panel.getByRole('button', { name: 'Save instructions', exact: true }).isDisabled(), true);
+  await panel.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await panel.getByText('New directions', { exact: true }).waitFor();
+  toolsState.routine = { id: 'run-one', revision: 2, title: 'Review before retry', targetStudentIds: [STUDENT_ID],
+    currentStep: 1, steps: [{ kind: 'resource', title: 'Open workbook' }], outcomes: [{ step: 0, commandIds: ['c1'], state: 'attempted' }] };
+  toolsState.routineOutcomes = [{ ...toolsState.routine.outcomes[0], targets: [{ studentId: STUDENT_ID, status: 'failed' }] }];
+  await fixture.refetch('/api/class-tools/state');
+  await panel.getByRole('button', { name: 'Retry eligible unsuccessful students' }).click();
+  await panel.getByRole('region', { name: 'Review retry' }).getByText('Alex Student').waitFor();
+  assert.equal(writes.some(row => row.pathname.endsWith('/routines/run-one')), false);
+  await panel.getByRole('button', { name: 'Confirm retry (1)' }).click();
+  await panel.getByRole('region', { name: 'Current routine' }).waitFor({ state: 'hidden' });
+  assert.deepEqual(writes.find(row => row.pathname.endsWith('/routines/run-one')).body.data,
+    { action: 'retry', expectedRevision: 2, step: 0, targetStudentIds: [STUDENT_ID] });
   await page.getByRole('button',{name:'Save routine',exact:true}).click();
   await page.getByLabel('Template name',{exact:true}).fill('Independent work routine');
   await page.getByRole('button',{name:'Save template',exact:true}).click();
@@ -7311,6 +7337,9 @@ test('Class tools integrates support, activities and manual routines without cov
   await waitUntil(async () => await page.evaluate(() => document.activeElement?.dataset.testid === 'teacher-fab'),
     'Class tools must return keyboard focus after its native animation frame');
   assert.equal(await page.evaluate(()=>document.activeElement?.dataset.testid),'teacher-fab');
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.getByTestId('class-tools-help').click();
+  await page.getByRole('tab', { name: /Help/, selected: true }).waitFor();
 });
 
 for (const userRole of ['teacher', 'admin']) {

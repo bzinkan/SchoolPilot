@@ -549,6 +549,67 @@ async function removeFlightPath(page) {
   await page.getByTestId('button-remove-flight-path').click();
 }
 
+test('Last action reviews only eligible control failures and never retries on its own', { timeout: 120_000 }, async () => {
+  const { page, commands, pageErrors, tick } = await classPage([ADA, BEN, CY]);
+  try {
+    const retries = [];
+    const original = {
+      id: 'remove-path-1', teachingSessionId: SESSION_ID, commandType: 'remove-flight-path',
+      commandPayload: {}, deliveryPolicy: 'persistent_control',
+      targets: [
+        { studentId: ADA, status: 'completed' },
+        { studentId: BEN, status: 'failed', retryEligible: true, errorMessage: 'Could not apply this change.' },
+        { studentId: CY, status: 'failed', retryEligible: false, errorMessage: 'Student session changed.' },
+      ],
+    };
+    await page.route('**/api/commands', async route => {
+      commands.push(route.request().postDataJSON());
+      await route.fulfill({ status: 201, json: { command: original } });
+    });
+    await page.route('**/api/classpilot/commands/*/retry', async route => {
+      const request = route.request();
+      retries.push({ method: request.method(), path: new URL(request.url()).pathname, body: request.postDataJSON() });
+      await route.fulfill({ status: 201, json: { command: {
+        ...original, id: 'remove-path-2', targets: [{ studentId: BEN, status: 'completed' }],
+      } } });
+    });
+
+    await removeFlightPath(page);
+    const receipt = page.getByTestId('last-command-delivery');
+    await receipt.getByText('1 confirmed · 2 failed', { exact: true }).click();
+    assert.equal(commands.length, 1);
+    assert.equal(commands[0].commandType, 'remove-flight-path');
+    assert.deepEqual([...commands[0].targetStudentIds].sort(), [ADA, BEN, CY]);
+    const rows = receipt.getByRole('list', { name: 'Delivery by student' }).getByRole('listitem');
+    assert.equal(await rows.count(), 3);
+    await rows.filter({ hasText: NAMES[ADA] }).getByText('Confirmed', { exact: true }).waitFor();
+    await rows.filter({ hasText: NAMES[BEN] }).getByText('Could not apply this change.', { exact: true }).waitFor();
+    await rows.filter({ hasText: NAMES[CY] }).getByText('Student session changed.', { exact: true }).waitFor();
+
+    // Changing the grid selection after delivery cannot change the retry audience.
+    await tick(ADA);
+    const review = receipt.getByRole('button', { name: 'Review retry (1)', exact: true });
+    await review.click();
+    const dialog = page.getByRole('dialog', { name: 'Retry Remove Flight Path?', exact: true });
+    await dialog.waitFor();
+    assert.deepEqual(await dialog.getByRole('listitem').allTextContents(), [NAMES[BEN]]);
+    assert.deepEqual(retries, [], 'neither the failure nor opening its review submits a retry');
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await dialog.waitFor({ state: 'detached' });
+    assert.deepEqual(retries, []);
+
+    await review.click();
+    await dialog.getByRole('button', { name: 'Retry failed recipients', exact: true }).click();
+    await receipt.getByText('1 confirmed', { exact: true }).waitFor();
+    assert.deepEqual(retries, [{
+      method: 'POST', path: '/api/classpilot/commands/remove-path-1/retry',
+      body: { teachingSessionId: SESSION_ID, targetScope: 'students', targetStudentIds: [BEN] },
+    }]);
+    assert.equal(commands.length, 1, 'the original command is never replayed');
+    assert.deepEqual(pageErrors, []);
+  } finally { await page.close(); }
+});
+
 test('an automatic switch between Class and Claimed is a lost selection, never the new view\'s whole cohort', { timeout: 120_000 }, async () => {
   const claimed = {};
   const { page, commands, claimedCommands, pageErrors, tick, refreshSupervision } = await classPage([ADA, BEN], { claimed });
@@ -881,6 +942,52 @@ const APP_BUTTON_FIXTURE = { key: 'builtin:ixl', kind: 'app', source: 'common', 
 async function appButtonFixture(page) {
   await page.route('**/api/classpilot/apps', route => route.fulfill({ json: { apps: [APP_BUTTON_FIXTURE], canManageSchoolApps: false } }));
 }
+
+test('class search requires explicit recipients before sending and status sorting keeps those choices', { timeout: 120_000 }, async () => {
+  const { page, commands, pageErrors } = await classPage([ADA, BEN, CY], { signedOut: [CY] });
+  try {
+    const search = page.getByTestId('input-search-students');
+    const wholeClass = page.getByTestId('button-search-use-all');
+    const selectShown = page.getByTestId('button-select-all-students');
+    const open = page.getByTestId('button-open-tab');
+    const dialog = page.getByTestId('dialog-open-tab');
+    await search.fill('Ada');
+    await page.getByTestId('card-student-' + BEN).waitFor({ state: 'detached' });
+    await wholeClass.waitFor();
+    assert.match(await selectShown.innerText(), /Select shown\s*\(1\)/);
+    await open.click();
+    await toastText(page, 'Select the students shown or choose the whole class before sending.').waitFor();
+    assert.equal(await dialog.count(), 0);
+    assert.deepEqual(commands, []);
+
+    await selectShown.click();
+    await waitForTick(page, ADA, 'checked');
+    await search.fill('Ben');
+    await page.getByTestId('selection-hidden-by-search').waitFor();
+    await page.getByTestId('button-search-show-selected').click();
+    await waitForTick(page, ADA, 'checked');
+    const sort = page.getByTestId('button-sort-offline');
+    await sort.click();
+    assert.equal(await sort.getAttribute('aria-pressed'), 'true');
+    await waitForTick(page, ADA, 'checked');
+    await sort.click();
+    assert.equal(await sort.getAttribute('aria-pressed'), 'false');
+
+    await open.click();
+    await dialog.getByTestId('input-open-tab-url').fill('https://lesson.example.edu/');
+    await dialog.getByTestId('button-confirm-open-tab').click();
+    await waitUntil(() => commands.length === 1, 'Open URL targets the selected search result only');
+    assert.deepEqual(commands[0].targetStudentIds, [ADA]);
+    await dialog.waitFor({ state: 'detached' });
+    await page.getByTestId('button-clear-selection').click();
+    await search.fill('Ben');
+    await wholeClass.click();
+    await page.getByTestId('card-student-' + ADA).waitFor();
+    assert.equal(await search.inputValue(), '');
+    assert.equal(commands.length, 1, 'choosing the class changes the target without sending anything');
+    assert.deepEqual(pageErrors, []);
+  } finally { await page.close(); }
+});
 
 test('app shortcut selects an Open URL destination without sending or widening its frozen students', { timeout: 60_000 }, async () => {
   const { page, commands, pageErrors, tick } = await classPage([ADA, BEN]);

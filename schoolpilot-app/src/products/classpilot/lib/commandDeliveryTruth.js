@@ -383,11 +383,13 @@ function bounded(entries) {
   return trimmed;
 }
 
+export const commandTargetKey = target => JSON.stringify([target.studentId, target.sourceRef, target.bindingRevision]);
+
 function preserveVerifiedSignOutCompletion(entry, existing, value) {
   if (entry.commandType !== 'student-sign-out' || entry.deliveryPolicy !== 'server_authoritative') return entry;
   const verified = new Map();
   const receipts = new Map();
-  const targetKey = target => JSON.stringify([target.studentId, target.sourceRef ?? null, target.bindingRevision ?? null]);
+  const targetKey = commandTargetKey;
   for (const target of [...(existing?.command?.targets || []), ...(value.command?.targets || [])]) {
     const key = targetKey(target);
     if (target.status === 'completed' && target.result?.serverAuthoritative === true) verified.set(key, target);
@@ -524,11 +526,36 @@ export function trackTransientCommandResponse(current, value, commandType) {
   return bounded(attachFeedbackBatch(next, batch));
 }
 
+// Two full snapshots can arrive in reverse order while different students
+// acknowledge a command. Keep each device's progress independently.
+function preserveAcknowledgements(existing, value) {
+  const before = existing.command?.targets;
+  const after = value.command?.targets;
+  if (!before?.length || !after?.length || existing.deliveryPolicy === 'durable_message'
+    || existing.deliveryPolicy === 'server_authoritative') return value;
+  const observed = new Map(before.map(row => [commandTargetKey(row), row]));
+  let changed = false;
+  const targets = after.map(row => {
+    const prior = observed.get(commandTargetKey(row));
+    if (!prior) return row;
+    const early = ['requested', 'sent', 'pending'].includes(row.status);
+    const regressed = (prior.status === 'completed' && row.status !== 'completed')
+      || (prior.status === 'received' && early)
+      || (prior.status === 'failed' && (early || row.status === 'received'));
+    if (!regressed) return row;
+    changed = true;
+    return prior;
+  });
+  if (!changed) return value;
+  const summary = normalizeCommandSummary({ targets });
+  return { ...value, summary, command: { ...value.command, targets, summary } };
+}
+
 export function applyTransientCommandUpdate(current, message) {
   const id = commandId(message);
   if (!id || !current.has(id)) return current;
-  const value = message?.command ? message : { ...message, command: message };
   const existing = current.get(id);
+  const value = preserveAcknowledgements(existing, message?.command ? message : { ...message, command: message });
   const entry = {
     ...existing,
     commandType: value?.command?.commandType ?? existing.commandType,

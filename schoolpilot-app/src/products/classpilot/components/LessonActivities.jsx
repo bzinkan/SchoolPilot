@@ -40,7 +40,7 @@ export function FollowUp({ tools, group, onClose }) {
   return <section className="border rounded-lg p-3 space-y-3" aria-label="Follow-up recipients">
     <div className="flex items-center justify-between"><h4 className="font-medium text-sm">Follow up with this group</h4><Button variant="ghost" size="sm" onClick={onClose}>Close</Button></div>
     {!recipients && <Button onClick={preview} disabled={tools.pending}>Preview exact recipients</Button>}
-    {recipients && <>
+    {recipients && !result && <>
       <ul className="max-h-36 overflow-auto text-sm space-y-1">{recipients.map(student => <li key={student.studentId}>{student.name}{!student.available && <span className="text-amber-700"> — {student.reason}</span>}</li>)}</ul>
       {recipients.length === 0 ? <p className="text-sm">No students in this group.</p> : <>
         <label className="block text-xs">Action<select className="block w-full border rounded p-2 bg-transparent" value={kind} onChange={event => { setKind(event.target.value); setValue(''); }}><option value="teacher-message">Send message</option><option value="open-tab">Open resource</option></select></label>
@@ -72,21 +72,41 @@ export default function LessonActivities({ tools, onCommand, onShowHistory }) {
   const targets = tools.data?.activityTargets || [];
   const progress = tools.data?.progress || [];
   const counts = new Map(STATUSES.map(([status]) => [status, status === 'not_reported' ? targets.filter(target => !progress.some(row => row.studentId === target.studentId && row.status !== 'not_reported')).length : progress.filter(row => row.status === status).length]));
-  const command = async payload => { setPending(true); setError(''); try { await onCommand('lesson-activity', payload); await tools.refresh(); setEditor(null); setGroup(null); } catch (failure) { setError(failure.message); } finally { setPending(false); } };
+  // Never rebase a teacher's draft onto an activity revision they haven't reviewed.
+  const stale = editor && editor !== 'new' && (editor.id !== activity?.id || editor.revision !== activity?.revision);
+  const command = async payload => {
+    if (pending || stale) return;
+    setPending(true);
+    setError('');
+    try {
+      await onCommand('lesson-activity', payload);
+      setEditor(null);
+      setGroup(null);
+    } catch (failure) {
+      setError(failure.message);
+      if (failure.response?.status === 409) void tools.refresh();
+    } finally {
+      setPending(false);
+    }
+  };
   return <section className="space-y-3 border-b pb-4">
     <div className="flex justify-between items-center"><h3 className="font-semibold text-sm">Lesson activity</h3><Button size="sm" variant="ghost" onClick={onShowHistory}>History</Button></div>
-    {editor ? <LessonEditor key={editor} activity={editor === 'edit' ? activity : null} pending={pending} onCancel={() => setEditor(null)} onSave={content => command(editor === 'edit' ? { ...content, action: 'update', activityId: activity.id, expectedRevision: activity.revision } : { ...content, action: 'start' })} /> : activity ? <>
+    {stale && <p role="alert" className="text-sm">This lesson changed or ended. Copy any edits you want to keep, then cancel to see the current lesson.</p>}
+    {editor ? <LessonEditor key={editor.id || 'new'} activity={editor === 'new' ? null : editor} pending={pending || stale}
+      onCancel={() => { setEditor(null); setError(''); }}
+      onSave={content => command(editor === 'new' ? { ...content, action: 'start' }
+        : { ...content, action: 'update', activityId: editor.id, expectedRevision: editor.revision })} /> : activity ? <>
       <h4 className="font-medium">{activity.title}</h4><p className="text-sm whitespace-pre-wrap">{activity.instructions}</p>
       <div className="flex flex-wrap gap-2">{STATUSES.map(([status, label]) => <Button key={status} variant="outline" size="sm" onClick={() => setGroup({ kind: 'work_status', resourceId: activity.id, status })}>{label} {counts.get(status)}</Button>)}</div>
       <DeliveryOutcomes targets={targets} />
-      <div className="flex flex-wrap gap-2"><Button variant="outline" size="sm" onClick={() => setEditor('edit')}>Edit instructions</Button><Button variant="outline" size="sm" onClick={() => setEditor('new')}>New activity</Button><Button variant="ghost" size="sm" disabled={pending} onClick={() => command({ action: 'end', activityId: activity.id, expectedRevision: activity.revision })}>End activity</Button></div>
-      {group && <FollowUp key={JSON.stringify(group)} tools={tools} group={group} onCommand={onCommand} onClose={() => setGroup(null)} />}
+      <div className="flex flex-wrap gap-2"><Button variant="outline" size="sm" onClick={() => setEditor(activity)}>Edit instructions</Button><Button variant="outline" size="sm" onClick={() => setEditor('new')}>New activity</Button><Button variant="ghost" size="sm" disabled={pending} onClick={() => command({ action: 'end', activityId: activity.id, expectedRevision: activity.revision })}>End activity</Button></div>
+      {group?.resourceId === activity.id && <FollowUp key={JSON.stringify(group)} tools={tools} group={group} onClose={() => setGroup(null)} />}
     </> : <><p className="text-xs text-slate-500">Pin directions and let students report how their work is going.</p><Button onClick={() => setEditor('new')}>Start lesson activity</Button></>}
     {error && <p className="text-sm text-red-600" role="alert">{error}</p>}
   </section>;
 }
 
-export function ExitTicketEditor({ tools, onCommand, activePoll }) {
+export function ExitTicketEditor({ onCommand, activePoll }) {
   const [open, setOpen] = useState(false);
   const [question, setQuestion] = useState('What is still confusing?');
   const [responseType, setResponseType] = useState('short_text');
@@ -94,7 +114,7 @@ export function ExitTicketEditor({ tools, onCommand, activePoll }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   return <section className="space-y-2"><h3 className="font-semibold text-sm">Exit ticket</h3>
-    {open ? <form className="space-y-2" onSubmit={async event => { event.preventDefault(); setPending(true); setError(''); try { await onCommand('poll', { action: 'start', purpose: 'exit_ticket', responseType, question, options: responseType === 'choice' ? options.split('\n').filter(Boolean) : [] }); tools.refresh(); setOpen(false); } catch (failure) { setError(failure.message); } finally { setPending(false); } }}>
+    {open ? <form className="space-y-2" onSubmit={async event => { event.preventDefault(); setPending(true); setError(''); try { await onCommand('poll', { action: 'start', purpose: 'exit_ticket', responseType, question, options: responseType === 'choice' ? options.split('\n').filter(Boolean) : [] }); setOpen(false); } catch (failure) { setError(failure.message); } finally { setPending(false); } }}>
       <label className="text-xs">Question<Textarea maxLength={500} required value={question} onChange={event => setQuestion(event.target.value)} /></label>
       <select className="w-full border rounded p-2 bg-transparent" aria-label="Exit ticket response type" value={responseType} onChange={event => setResponseType(event.target.value)}><option value="short_text">Short text (500 characters)</option><option value="choice">Multiple choice</option></select>
       {responseType === 'choice' && <label className="text-xs">Choices, one per line (2–5)<Textarea value={options} onChange={event => setOptions(event.target.value)} /></label>}

@@ -1379,6 +1379,8 @@ export async function executeClasspilotCommand(options: {
   contextAuthorityRevision?: string;
   routineReservation?: import("./classpilotToolsRoutines.js").RoutineReservation;
   originalTargetCommandId?: string;
+  /** Exact, server-loaded failed control only. Never forward client payloads here. */
+  controlRetry?: { id: string; expiresAt: Date };
   replayCommand?: import("../schema/classpilot.js").ClasspilotCommand;
   /** Internal external-provider boundary; HTTP callers never forward this option. */
   resolveStudentClassroomSources?: (request: { schoolId: string; studentIds: string[] }) => Promise<import("./classpilotStudentClassroomAccess.js").StudentClassroomAccessSource[]>;
@@ -1577,7 +1579,7 @@ export async function executeClasspilotCommand(options: {
       commandPayload: storedCommandPayload,
       requestedCount: policyTargets.length,
       unavailableCount: policyTargets.filter((target) => !target.available).length,
-      expiresAt: requestedExpiresAt,
+      expiresAt: options.controlRetry?.expiresAt ?? requestedExpiresAt,
     },
     policyTargets.map((target) => ({
       schoolId: options.schoolId,
@@ -1608,6 +1610,9 @@ export async function executeClasspilotCommand(options: {
       pollMutation: normalized.extra?.pollMutation,
       routineReservation: options.routineReservation,
       originalTargetCommandId: options.originalTargetCommandId,
+      freezeControlRetry: deliveryPolicy === "persistent_control" && options.persistClassroomState !== false
+        && !options.stopAutomaticFlightPath && !options.routineReservation,
+      retryControlCommandId: options.controlRetry?.id,
     }
   );
   // The locked authorizer caps delivery at the class/context deadline. Every
@@ -1701,7 +1706,11 @@ export async function executeClasspilotCommand(options: {
     rejectedStudentIds: string[];
   };
   try {
-    persistence = ["focus-tab", "stop-focus"].includes(options.commandType)
+    // Retry creation already advanced the exact saved snapshot atomically.
+    // Applying its payload a second time could overwrite a newer control.
+    persistence = created.retryStates
+      ? { rows: created.retryStates, rejectedStudentIds: [] }
+      : ["focus-tab", "stop-focus"].includes(options.commandType)
       ? { rows: (await Promise.all(committedTargets.map(target => getClasspilotStudentControlState(options.schoolId, target.studentId))))
         .filter((row): row is ClasspilotStudentControlState => !!row
           && row.teachingSessionId === (options.teachingSessionId || null)

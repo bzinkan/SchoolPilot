@@ -36,10 +36,43 @@ function RoutineEditor({ value, onChange, flightPaths }) {
   </div>;
 }
 
+function ReviewRetry({ run, step, tools, onConfirm }) {
+  const [recipients, setRecipients] = useState(null);
+  const preview = async () => {
+    try {
+      const review = await tools.mutate({
+        path: `routines/${run.id}/retry-preview`,
+        data: { step, expectedRevision: run.revision },
+      });
+      setRecipients(review.recipients);
+    } catch { /* Shared mutation error. */ }
+  };
+  if (!recipients) return <Button size="sm" variant="outline" disabled={tools.pending} onClick={preview}>
+    Retry eligible unsuccessful students
+  </Button>;
+  return <section aria-label="Review retry" className="mt-2 space-y-2 border rounded p-2">
+    <p>Retry “{run.steps[step].title}” for these students only?</p>
+    <ul className="max-h-36 overflow-auto">{recipients.map(student => <li key={student.studentId}>{student.name}</li>)}</ul>
+    <div className="flex gap-2">
+      <Button size="sm" disabled={tools.pending || !recipients.length} onClick={() => {
+        setRecipients(null);
+        void onConfirm('retry', step, recipients.map(student => student.studentId));
+      }}>Confirm retry ({recipients.length})</Button>
+      <Button size="sm" variant="ghost" onClick={() => setRecipients(null)}>Cancel</Button>
+    </div>
+  </section>;
+}
+
 function RoutineRun({ tools }) {
   const run = tools.data?.routine;
   const [result, setResult] = useState(null);
-  const act = async (action, step) => { try { setResult(await tools.mutate({ path: `routines/${run.id}`, data: { action, expectedRevision: run.revision, ...(step !== undefined ? { step } : {}) } })); } catch { /* Shared mutation toast. */ } };
+  const act = async (action, step, targetStudentIds) => {
+    try {
+      setResult(await tools.mutate({ path: `routines/${run.id}`, data: {
+        action, expectedRevision: run.revision, ...(action === 'retry' ? { step, targetStudentIds } : {}),
+      } }));
+    } catch { /* Shared mutation error. */ }
+  };
   if (!run) return null;
   const next = run.steps[run.currentStep];
   const prepared = run.outcomes.find(outcome => outcome.step === run.currentStep)?.state === 'prepared';
@@ -47,7 +80,7 @@ function RoutineRun({ tools }) {
   return <section className="border rounded-lg p-3 space-y-3" aria-label="Current routine"><h3 className="font-semibold">{run.title}</h3>
     <details><summary className="text-xs cursor-pointer">Original recipients ({run.targetStudentIds.length})</summary><ul className="text-xs">{run.targetStudentIds.map(id => { const student = roster.find(row => row.studentId === id); return <li key={id}>{student ? `${student.firstName} ${student.lastName}` : 'Student no longer in this classroom'}</li>; })}</ul></details>
     {next ? <><p className="text-sm">Next: {next.title}</p>{prepared && <p className="text-xs whitespace-pre-wrap">{next.payload.question}</p>}<div className="flex flex-wrap gap-2"><Button size="sm" disabled={tools.pending} onClick={() => act(prepared ? 'launch' : 'next')}>{prepared ? 'Send prepared prompt' : STEP_NAMES[next.kind]}</Button><Button size="sm" variant="ghost" disabled={tools.pending} onClick={() => act('skip')}>Skip step</Button></div></> : <p className="text-sm">All steps have been advanced.</p>}
-    <ol className="space-y-3">{(tools.data?.routineOutcomes || []).map(outcome => <li key={outcome.step} className="text-xs border-t pt-2"><p className="font-medium">{run.steps[outcome.step]?.title} · {outcome.state}</p><DeliveryOutcomes targets={outcome.targets} />{outcome.commandIds.length > 0 && <Button size="sm" variant="outline" disabled={tools.pending} onClick={() => act('retry', outcome.step)}>Retry eligible unsuccessful students</Button>}</li>)}</ol>
+    <ol className="space-y-3">{(tools.data?.routineOutcomes || []).map(outcome => <li key={outcome.step} className="text-xs border-t pt-2"><p className="font-medium">{run.steps[outcome.step]?.title} · {outcome.state}</p><DeliveryOutcomes targets={outcome.targets} />{outcome.commandIds.length > 0 && <ReviewRetry key={`${run.id}:${run.revision}:${outcome.step}`} run={run} step={outcome.step} tools={tools} onConfirm={act} />}</li>)}</ol>
     {result?.command && <DeliveryOutcomes targets={result.command.targets} />}
     <Button size="sm" variant="ghost" disabled={tools.pending} onClick={() => act('end')}>End routine</Button>
   </section>;

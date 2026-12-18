@@ -22,6 +22,7 @@ import {
   domainRestrictionMessageForStudents,
   effectiveStudentRestrictions,
   exactTabCloseCapability,
+  staleTabSelections,
   flightPathApplyCapability,
   isStudentUrlOffTask,
   isLateSignInRestrictionTarget,
@@ -614,6 +615,18 @@ test('allSettled aggregation preserves successful side effects and failed-contex
     ['b', 'failed'],
     ['c', 'failed'],
   ]);
+});
+
+test('exact tab selections cannot follow a changed, missing or unsupported browser tab', () => {
+  const live = { studentId: 'a', tabRef: 'tab', observedRevision: 2, capabilities: { exactTabCloseV1: true } };
+  const original = new Set([tabSelectionKey(live)]);
+  assert.equal(staleTabSelections([live], original).size, 0);
+  for (const tabs of [[], [{ ...live, observedRevision: 3 }], [{ ...live, capabilities: {} }], [{ ...live, studentId: 'b' }]]) {
+    assert.deepEqual(staleTabSelections(tabs, original), original);
+  }
+  const mixed = new Set([...original, 'old-key']);
+  assert.deepEqual(staleTabSelections([live], mixed), new Set(['old-key']));
+  assert.equal(mixed.size, 2);
 });
 
 test('exact tab selection requires opaque tabRef and observed revision', () => {

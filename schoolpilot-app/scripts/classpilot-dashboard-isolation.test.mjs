@@ -1188,14 +1188,13 @@ test('the Messages roster and the student grid share one last-name order, and ro
     readFile(new URL('../src/products/classpilot/lib/chatRoster.js', import.meta.url), 'utf8'),
     readFile(new URL('../src/products/classpilot/components/ChatRosterList.jsx', import.meta.url), 'utf8'),
   ]);
-  // One comparator: the grid's inline last-name sorts are gone.
-  assert.match(dashboard, /import \{ compareStudentsByLastName \} from '\.\.\/lib\/studentOrder';/);
-  assert.doesNotMatch(dashboard, /getLastName|localeCompare\(\w+\(b\.studentName\)\)/, 'no second copy of the student order');
-  assert.match(
-    dashboard.slice(dashboard.indexOf('const filteredClassStudents ='), dashboard.indexOf('const filteredAvailableStudents =')),
-    /const filteredClassStudents = sessionFilteredStudents\s+\.filter\([\s\S]*?\}\)\s+\.sort\(compareStudentsByLastName\);/,
-    'the class grid sorts with the shared comparator',
-  );
+  const projection = await readFile(new URL('../src/products/classpilot/lib/rosterProjection.js', import.meta.url), 'utf8');
+  const filters = await readFile(new URL('../src/products/classpilot/hooks/useDashboardRoster.js', import.meta.url), 'utf8');
+  assert.match(dashboard, /useDashboardRoster\(\{/);
+  assert.match(filters, /orderedStudents\(sessionFilteredStudents, normalizedSearchQuery, subgroup, grade, classId\)/);
+  assert.match(projection, /import \{ compareStudentsByLastName \} from '\.\/studentOrder\.js';/);
+  assert.match(projection, /\.sort\(compareStudentsByLastName\)/);
+  assert.doesNotMatch([dashboard, filters, projection].join('\n'), /getLastName|localeCompare\(\w+\(b\.studentName\)\)/, 'no second copy of the student order');
   assert.match(roster, /import \{ compareStudentsByLastName \} from '\.\/studentOrder\.js';/);
   assert.match(roster, /\[\.\.\.\(students \|\| \[\]\)\]\.sort\(compareStudentsByLastName\)/, 'the roster sorts with the same comparator');
   // The roster is the whole class: never the grid's search or subgroup filter.
@@ -1215,6 +1214,8 @@ test('the Messages roster and the student grid share one last-name order, and ro
     conversations: [{ studentId: 'a', studentName: 'Ada Student', unreadCount: 1, lastItem: { message: 'private words' }, lastAt: '2026-09-18T14:00:00.000Z', items: [] }],
   });
   assert.deepEqual(rows.map((row) => row.studentId), [...students].sort(compareStudentsByLastName).map((row) => row.studentId));
+  const { orderedStudents } = await import('../src/products/classpilot/lib/rosterProjection.js');
+  assert.deepEqual(orderedStudents(students, '').map(row => row.studentId), rows.map(row => row.studentId));
   assert.equal(JSON.stringify(rows).includes('private words'), false, 'a roster row never carries what a student wrote');
   for (const row of rows) {
     assert.deepEqual(Object.keys(row).sort(), ['canMessage', 'hasThread', 'mark', 'name', 'srStatus', 'studentId', 'unreadCount', 'word']);

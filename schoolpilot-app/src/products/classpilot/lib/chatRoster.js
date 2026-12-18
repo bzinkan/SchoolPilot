@@ -212,7 +212,7 @@ export function splitOffRoster(conversations, rosterIds) {
  * (`selectionLost`), it refuses the subgroup or class rather than widening
  * to it, so the button names neither.
  */
-export function broadcastButtonLabel({ selectedCount = 0, subgroupName = null, selectionLost = false, signOutOnlyCount = 0 } = {}) {
+export function broadcastButtonLabel({ selectedCount = 0, subgroupName = null, selectionLost = false, searchChoiceRequired = false, signOutOnlyCount = 0 } = {}) {
   const signOutOnly = Number(signOutOnlyCount);
   if (Number.isSafeInteger(signOutOnly) && signOutOnly > 0) return signOutOnlySelectionLabel(signOutOnly);
   const selected = Number(selectedCount);
@@ -220,6 +220,7 @@ export function broadcastButtonLabel({ selectedCount = 0, subgroupName = null, s
     return `Message ${selected} selected student${selected === 1 ? '' : 's'}`;
   }
   if (selectionLost === true) return SELECTION_CLEARED_TARGET_LABEL;
+  if (searchChoiceRequired) return 'Choose recipients above the roster';
   const group = typeof subgroupName === 'string' ? subgroupName.trim() : '';
   if (group) return `Message ${group}`;
   return 'Announce to class';

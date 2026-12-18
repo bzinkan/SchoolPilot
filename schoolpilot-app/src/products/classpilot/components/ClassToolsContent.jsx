@@ -30,6 +30,13 @@ function ParkingQuestion({ question, name, tools }) {
   </article>;
 }
 
+function ToolsReadError({ tools }) {
+  if (!tools.error) return null;
+  return <p className="text-xs text-red-600" role="alert">Class tools could not refresh.{' '}
+    <button onClick={tools.refresh} type="button" className="underline">Retry</button>
+  </p>;
+}
+
 export function ClassHelp({ tools, raisedHands, handRaisingEnabled, onToggleHandRaising, pending, onDismissHand }) {
   const requests = tools.data?.help;
   const questionGroups = new Map();
@@ -41,7 +48,7 @@ export function ClassHelp({ tools, raisedHands, handRaisingEnabled, onToggleHand
   return <div className="p-4 space-y-4">
     <label className="flex items-center justify-between text-sm">Student help requests<Switch data-testid="hands-switch" aria-label="Allow student help requests" checked={handRaisingEnabled} onCheckedChange={onToggleHandRaising} disabled={pending} /></label>
     <p className="text-xs text-slate-500">Oldest request first · Visible only to authorized staff</p>
-    {tools.error && <p className="text-xs text-red-600" role="alert">Help updates are unavailable. <button onClick={tools.refresh} type="button" className="underline">Retry</button></p>}
+    <ToolsReadError tools={tools} />
     {requests ? requests.length === 0 ? <p className="text-sm py-6 text-center text-slate-500">No students waiting for help.</p> : requests.map(hand => <article key={hand.id} className="border-b pb-3 space-y-2">
       <div className="flex items-center justify-between gap-2"><div><p className="font-medium text-sm">{name(hand.studentId)}</p><p className="text-xs text-slate-500"><WaitTime timestamp={hand.raisedAt} /> · {hand.status === 'acknowledged' ? 'Acknowledged' : 'Waiting'}</p></div>
         <Button size="sm" variant={hand.status === 'waiting' ? 'default' : 'outline'} disabled={tools.pending} onClick={() => tools.mutate({ path: `help/${hand.id}`, data: { expectedRevision: hand.revision, action: hand.status === 'waiting' ? 'acknowledge' : 'helped' } }).catch(() => {})}>{hand.status === 'waiting' ? 'Acknowledge' : 'Mark helped'}</Button></div>
@@ -69,7 +76,7 @@ function PromptResults({ tools, onCommand }) {
   const name = id => { const student = tools.data.roster.find(row => row.studentId === id); return student ? `${student.firstName} ${student.lastName}` : 'Student'; };
   return <section className="border rounded-lg p-3 space-y-3"><h3 className="font-semibold text-sm">{prompt.purpose === 'exit_ticket' ? 'Exit ticket' : prompt.purpose === 'volunteer' ? 'Volunteer responses' : 'Current poll'}</h3><p className="text-sm">{prompt.question}</p><p className="text-xs">{responses.length} responses</p><DeliveryOutcomes targets={tools.data.promptTargets} />
     {prompt.responseType === 'short_text' ? <ul className="space-y-3 text-sm">{responses.map(response => <li key={response.studentId}><p className="font-medium">{name(response.studentId)}</p><p className="whitespace-pre-wrap">{response.textResponse}</p></li>)}</ul> : prompt.options.map((option, index) => <Button key={index} size="sm" variant="outline" className="w-full justify-between" onClick={() => setGroup({ kind: 'answer', resourceId: prompt.id, selectedOption: index })}><span>{option}</span><span>{responses.filter(response => response.selectedOption === index).length}</span></Button>)}
-    {group && tools.phase >= 3 && <FollowUp key={JSON.stringify(group)} group={group} tools={tools} onCommand={onCommand} onClose={() => setGroup(null)} />}
+    {group?.resourceId === prompt.id && tools.phase >= 3 && <FollowUp key={JSON.stringify(group)} group={group} tools={tools} onClose={() => setGroup(null)} />}
     <Button variant="outline" size="sm" disabled={pending} onClick={async () => { setPending(true); try { await onCommand('poll', { action: 'close', pollId: prompt.id }); } catch { /* Shared command feedback. */ } finally { setPending(false); } }}>Close response prompt</Button>
   </section>;
 }
@@ -81,6 +88,7 @@ export function ClassActivityShortcuts({ tools, onCommand, activePoll, responseC
     try { const cursor = more ? history?.nextCursor : null; const response = await tools.read(`history${cursor ? `?beforeId=${encodeURIComponent(cursor.id)}&beforeTime=${encodeURIComponent(cursor.createdAt)}` : ''}`); setHistory(current => ({ ...response, events: more ? [...current.events, ...response.events] : response.events })); } catch (error) { setHistoryError(error.message); }
   };
   return <div className="p-4 space-y-4">
+    <ToolsReadError tools={tools} />
     {history ? <ToolsHistory tools={tools} events={history.events} onClose={() => setHistory(null)} onMore={history.nextCursor ? () => loadHistory(true) : null} /> : tools.phase >= 3 && <LessonActivities tools={tools} onCommand={onCommand} onShowHistory={() => loadHistory()} />}
     {historyError && <p role="alert" className="text-sm text-red-600">{historyError}</p>}
     <div><h3 className="font-semibold text-sm">Quick checks</h3><p className="text-xs text-slate-500 mt-1">Check understanding before the next step.</p></div>
@@ -89,7 +97,7 @@ export function ClassActivityShortcuts({ tools, onCommand, activePoll, responseC
       <Button className="w-full" onClick={onPollClick} disabled={pollPending}>Create poll</Button>
     </>}
     {(tools.data?.templates || []).filter(template => template.kind === 'poll').map(template => <Button key={template.id} variant="outline" className="w-full justify-start" onClick={() => onPreset(template.content)} disabled={pollPending || Boolean(activePoll)}>{template.name}</Button>)}
-    {tools.phase >= 3 && <ExitTicketEditor tools={tools} onCommand={onCommand} activePoll={tools.data?.prompt || activePoll} />}
+    {tools.phase >= 3 && <ExitTicketEditor onCommand={onCommand} activePoll={tools.data?.prompt || activePoll} />}
     {tools.phase >= 2 && <ClassToolsTemplates tools={tools} onCommand={onCommand} flightPaths={flightPaths} getRecipients={getRecipients} />}
   </div>;
 }
@@ -111,6 +119,7 @@ function ParticipationPicker({ tools, onCommand }) {
 
 export function ClassToolShortcuts({ tools, onCommand, onTimerAction, onPresentation, timer, timerActive, timerPending, onTimerClick, attentionActive, attentionPending, onAttentionClick, onReleaseAttention }) {
   return <div className="p-4 space-y-5">
+    <ToolsReadError tools={tools} />
     <section className="space-y-2"><h3 className="text-sm font-semibold">Timer</h3>
       {timer && <ClassTimerCountdown timer={timer} className="block text-3xl font-semibold" />}
       <div className="flex gap-2 flex-wrap">{timer?.id && tools.phase >= 2 && <><Button variant="outline" disabled={timerPending} onClick={() => onTimerAction({ action: timer.pausedRemainingMs != null ? 'resume' : 'pause', timerId: timer.id, expectedRevision: timer.revision })}>{timer.pausedRemainingMs != null ? 'Resume' : 'Pause'}</Button>

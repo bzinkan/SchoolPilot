@@ -1,12 +1,16 @@
 import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback, useDeferredValue } from "react";
 import { useQuery, useQueries, useMutation } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { Monitor, Users, Activity, Settings as SettingsIcon, LogOut, Calendar, Shield, AlertTriangle, UserCog, Plus, X, GraduationCap, WifiOff, Video, MonitorPlay, TabletSmartphone, Lock, Unlock, Layers, CheckSquare, XSquare, User, UserCheck, List, ShieldBan, Eye, EyeOff, Timer, Clock, BarChart3, Trash2, UsersRound, Filter, Hand, MessageSquareOff, MessageSquare, Send, ClipboardCheck, RefreshCw, ChevronDown } from "lucide-react";
+import { Monitor, Users, Settings as SettingsIcon, LogOut, Calendar, Shield, AlertTriangle, UserCog, Plus, X, GraduationCap, Video, MonitorPlay, TabletSmartphone, Lock, Unlock, Layers, CheckSquare, XSquare, User, UserCheck, List, ShieldBan, Eye, EyeOff, Timer, Clock, BarChart3, Trash2, UsersRound, Filter, Hand, MessageSquareOff, MessageSquare, Send, ClipboardCheck, RefreshCw, ChevronDown } from "lucide-react";
+import { RosterStatusCards, SavedRestrictionCount, SavedRestrictionSummary } from '../components/DashboardRosterControls';
+import { assertSearchAudience, classSearchAudience, rosterStatus, savedRestrictionCounts, sortRosterByStatus } from '../lib/rosterControls';
 import { Button } from '../../../components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../../../components/ui/dropdown-menu';
 import { Input } from '../../../components/ui/input';
 import { Badge } from '../../../components/ui/badge';
 import StudentTile from '../components/StudentTile';
+import LastCommandDelivery from '../components/LastCommandDelivery';
+import { useCommandDelivery } from '../hooks/useCommandDelivery';
 import StudentTileSkeleton from '../components/StudentTileSkeleton';
 import VideoPortal from '../components/VideoPortal';
 import ScreenshotPreviewDialog from '../components/ScreenshotPreviewDialog';
@@ -61,7 +65,7 @@ import { useRosterGradeSettings } from '../hooks/useRosterGradeSettings';
 import { MANUAL_TODAY_QUERY, useManualToday } from '../hooks/useManualToday';
 import { activityAuthority, activityAuthorityKey, activityAuthorityQuery, activityLegacyBody, activityParentPath, activityRequestHeaders, activityPurpose, activityPurposeLabel, activityTitle, activityEndLabel, activityEndRequest, activityTransitionKey, normalizeObservableActivities, matchesActivityAuthority, matchesCommandUpdateActivity } from '../lib/dashboardActivity';
 import { useScheduledTestingView } from '../lib/useScheduledTestingView';
-import { buildAvailableRoster, filterAvailableRoster, NO_AVAILABLE_CLASS, NO_AVAILABLE_GRADE } from '../lib/availableStudents';
+import { buildAvailableRoster, NO_AVAILABLE_CLASS, NO_AVAILABLE_GRADE } from '../lib/availableStudents';
 import { consumeSupervisionDashboardIntent, hasSupervisionDashboardIntent, withoutSupervisionDashboardIntent } from '../lib/supervisionDashboardNavigation';
 import { useLicenses } from '../../../contexts/LicenseContext';
 import DashboardThemeNotice from '../components/DashboardThemeNotice';
@@ -143,6 +147,7 @@ import {
   domainRestrictionMessageForStudents,
   effectiveStudentRestrictions,
   exactTabCloseCapability,
+  staleTabSelections,
   flightPathApplyCapability,
   isLateSignInRestrictionTarget,
   isStudentUrlOffTask,
@@ -196,11 +201,14 @@ import { projectWindowsBrowserStudent, windowsBrowserScopeKey, windowsBrowserSou
 import { desktopSourceKey } from '../lib/nativeDesktop';
 import { useClasspilotPreviewRecovery } from '../hooks/useClasspilotPreviewRecovery';
 import { useClassTools } from '../hooks/useClassTools';
+import { useClassroomPollResults } from '../hooks/useClassroomPollResults';
+import { acceptsToolsUpdate, classroomSubscriptionReady } from '../lib/classroomUpdates';
 import { useClasspilotSessionChat } from '../hooks/useClasspilotSessionChat';
 import useClasspilotMessageAlert from '../hooks/useClasspilotMessageAlert';
 import { chatStudentName, countUnreadByStudent, deriveChatConversations, describeChatReplyError, looksLikeQuestion } from '../lib/chatThreads';
 import { broadcastButtonLabel, buildMessagingRoster, longestWaitingUnreadId } from '../lib/chatRoster';
-import { compareStudentsByLastName } from '../lib/studentOrder';
+import { useDashboardRoster } from '../hooks/useDashboardRoster';
+import { maskedStudent } from '../lib/rosterProjection';
 import { mergeCommandUpdateIntoBatches, mergeFabSettingsResponse } from '../lib/dashboardCommandContext';
 import { checkedRestrictionRecipients, classroomSiteReviewKey, currentPageFocusTarget, flightPathStartingUrl, reviewFlightPathSites, deriveTileLockControl, exactTabPayload, reviewClassroomSites, tabActionFeedback, exactTabPayloadForStudents, exactTabCapability, tileFocusLifecycleObserved, tileFocusTelemetryObservedAt, focusSelectionHint } from '../lib/focusControls';
 import { runTileLockAction, tileLockAuthorityKey } from '../lib/tileLockActions';
@@ -589,7 +597,6 @@ export default function Dashboard() {
   const [showBlockListViewerDialog, setShowBlockListViewerDialog] = useState(false);
   const [showAttentionDialog, setShowAttentionDialog] = useState(false);
   const [attentionMessage, setAttentionMessage] = useState("Please look up!");
-  const [attentionActive, setAttentionActive] = useState(false);
   const [showTimerDialog, setShowTimerDialog] = useState(false);
   const [timerMinutes, setTimerMinutes] = useState(5);
   const [timerSeconds, setTimerSeconds] = useState(0);
@@ -602,8 +609,6 @@ export default function Dashboard() {
   const [pollQuestion, setPollQuestion] = useState("");
   const [pollOptions, setPollOptions] = useState(["", ""]);
   const [activePoll, setActivePoll] = useState(null);
-  const [pollResults, setPollResults] = useState([]);
-  const [pollTotalResponses, setPollTotalResponses] = useState(0);
   // Send Message, Attention, Timer, Poll, Open URL, Apply Flight Path, Apply
   // Block List and toolbar Manage Tabs freeze their recipients when they open:
   // { kind, snapshot, unavailableIds, confirmIds, confirmAction, notice }.
@@ -814,7 +819,6 @@ export default function Dashboard() {
   const knownClassroomCommandIdsRef = useRef(new Set());
   const aggregatedStudentsQueryKeyRef = useRef(null);
   const activeSchoolIdRef = useRef(null);
-  const authenticatedSchoolIdRef = useRef(null);
   const sessionSubscriptionAckTimeoutRef = useRef(null);
   const sessionSubscriptionRetryTimeoutRef = useRef(null);
   const sessionSubscriptionAttemptRef = useRef(0);
@@ -857,6 +861,13 @@ export default function Dashboard() {
     succeededAtMs: null,
   });
   const [transientCommandVersion, setTransientCommandVersion] = useState(0);
+  const [deliverySnapshot, setDeliverySnapshot] = useState(() => new Map());
+  const publishOutcomes = useCallback((entries) => {
+    transientCommandOutcomesRef.current = entries;
+    setDeliverySnapshot(entries);
+    setTransientPendingControls(pendingTransientControls(entries));
+    setTransientCommandVersion(version => version + 1);
+  }, []);
   const [transientPendingControls, setTransientPendingControls] = useState({
     timer: false,
     poll: false,
@@ -1425,6 +1436,10 @@ export default function Dashboard() {
   });
   const effectiveActivityId = effectiveActivity?.id || null;
   const sessionSubscriptionEligible = classpilotSessionSubscriptionEligible(effectiveActivity);
+  const sessionRealtimeHealthy = classroomSubscriptionReady({
+    transportHealthy, wsAuthenticated, wsConnected, activityId: effectiveActivityId,
+    scopeKey: activityScopeKey, subscription: sessionSubscriptionState,
+  });
   const awaitingLiveSupervision = effectiveActivity?.sessionMode === 'scheduled_report'
     && !effectiveActivity.endTime && !retainedObservedSession;
   const isStudentOwnedByAnotherClass = useCallback((student) => (
@@ -1509,7 +1524,8 @@ export default function Dashboard() {
     enabled: aggregateReadsEnabled,
     retry: (failureCount, error) => !isClasspilotSessionUnavailable(error, effectiveActivityId)
       && error?.response?.status !== 401 && failureCount < 1,
-    refetchInterval: terminalSessionError ? false : transportHealthy ? aggregateReconciliationIntervalMs : 10000,
+    refetchInterval: terminalSessionError ? false : (effectiveActivityId ? sessionRealtimeHealthy : transportHealthy)
+      ? aggregateReconciliationIntervalMs : 10000,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
     staleTime: 10000,
@@ -1718,11 +1734,6 @@ export default function Dashboard() {
       .map((student) => student.studentId)
       .filter(Boolean)
       .sort(),
-  );
-  const sessionRealtimeHealthy = Boolean(
-    transportHealthy && wsAuthenticated && wsConnected && effectiveActivityId
-    && sessionSubscriptionState.status === 'active'
-    && sessionSubscriptionState.sessionId === effectiveActivityId,
   );
   const monitoringProjectionRef = useRef({ scopeKey: null, displays: null });
   const monitoringDisplaysByStudent = useMemo(() => {
@@ -2012,9 +2023,10 @@ export default function Dashboard() {
     queryKey: ['/api/commands/active-state', activeSchoolId, currentUser?.id, effectiveAuthorityKey],
     queryFn: ({ signal }) => requestActivityApi('GET', `/commands/active-state?${activityAuthorityQuery(effectiveAuthority)}`, undefined, { signal }),
     enabled: !!effectiveActivity?.id && !retainedObservedSession,
-    refetchInterval: transportHealthy ? 30000 : 10000,
+    refetchInterval: sessionRealtimeHealthy ? 30000 : 10000,
   });
   const activeClassroomStates = classroomStateResponse?.states ?? EMPTY_LIST;
+  const attentionActive = activeClassroomStates.some((state) => state.stateType === 'attention');
   const restoredClassroomTransient = scheduledSupervisionId ? classroomStateResponse?.transient : null;
   useEffect(() => {
     if (!restoredClassroomTransient) return;
@@ -2089,7 +2101,7 @@ export default function Dashboard() {
     queryKey: ['/api/teacher/raised-hands', activeSchoolId, currentUser?.id, effectiveAuthorityKey],
     queryFn: ({ signal }) => requestActivityApi('GET', `/teacher/raised-hands?${activityAuthorityQuery(effectiveAuthority, true)}`, undefined, { signal }),
     enabled: !!effectiveActivity?.id && dashboardCapabilities.canUseTeacherFab,
-    refetchInterval: transportHealthy ? 30000 : 10000,
+    refetchInterval: sessionRealtimeHealthy ? 30000 : 10000,
   });
 
   const chat = useClasspilotSessionChat({
@@ -2100,7 +2112,7 @@ export default function Dashboard() {
       && !terminalSessionError
       && !(sessionSubscriptionState.status === 'terminal_error'
         && sessionSubscriptionState.sessionId === effectiveActivity?.id),
-    wsAuthenticated,
+    wsAuthenticated: sessionRealtimeHealthy,
     students,
     dismissedMessageIds,
     privateMessagingEnabled: sessionFabState?.messagingEnabled !== false && settings?.schoolStudentMessagingEnabled !== false,
@@ -2169,8 +2181,11 @@ export default function Dashboard() {
   }, []);
 
   const classTools = useClassTools({ schoolId: activeSchoolId, viewerId: currentUser?.id, authority: effectiveAuthority, authorityRevision: contextAuthorityRevision,
+    realtimeHealthy: sessionRealtimeHealthy,
     scopeKey: activityScopeKey, enabled: dashboardCapabilities.canUseTeacherFab && !classStudentTargetsUnavailable,
     onError: error => toast({ variant: 'destructive', title: 'Class tools', description: error.message }) });
+  const classToolsRefreshRef = useRef(classTools.refresh);
+  useLayoutEffect(() => { classToolsRefreshRef.current = classTools.refresh; }, [classTools.refresh]);
 
   // Sync initial raised hands to state
   useEffect(() => {
@@ -2343,6 +2358,7 @@ export default function Dashboard() {
         const socket = new WebSocket(wsUrl);
         wsRef.current = socket;
         setConnectionPhase('connecting'); setTransportHealthy(false);
+        setWsConnected(false); setWsAuthenticated(false);
         socket._monitor = createClasspilotTransportMonitor({ socket,
           onHealth: healthy => { if (isCurrentSocket(socket)) setTransportHealthy(healthy); },
           onPhase: phase => { if (isCurrentSocket(socket)) setConnectionPhase(phase); },
@@ -2386,11 +2402,9 @@ export default function Dashboard() {
               clientHealthRef.current.counters.recoveries += 1;
               void recoveryRefreshRef.current();
               void queryClient.invalidateQueries({ queryKey: [AUTOMATIC_FLIGHT_PATH_SESSION_KEY, activeSchoolIdRef.current] });
-              authenticatedSchoolIdRef.current = activeSchoolIdRef.current;
             }
             if (message.type === 'auth-error') {
               setWsAuthenticated(false); setTransportHealthy(false); setConnectionPhase('recovering');
-              authenticatedSchoolIdRef.current = null;
               webrtc.cleanup();
             }
             if (message.type === 'classpilot-command-update') {
@@ -2407,7 +2421,13 @@ export default function Dashboard() {
                 legacyCoverageStudents: coverageRows.filter(student => !student.assignedStaff?.id
                   || student.assignedStaff.id === websocketAuthRef.current?.userId),
               })) return;
-              void queryClient.invalidateQueries({ queryKey: [AUTOMATIC_FLIGHT_PATH_SESSION_KEY, activeSchoolIdRef.current] });
+              if (['apply-flight-path', 'remove-flight-path', 'stop-focus'].includes(publicCommand.commandType)) {
+                void queryClient.invalidateQueries({ queryKey: [AUTOMATIC_FLIGHT_PATH_SESSION_KEY, activeSchoolIdRef.current,
+                  websocketAuthRef.current?.userId, effectiveActivityIdRef.current] }, { cancelRefetch: false });
+              }
+              if (['lesson-activity', 'poll', 'timer'].includes(publicCommand.commandType)) {
+                void classToolsRefreshRef.current();
+              }
               const focusCommandId = message.commandId || publicCommand.id;
               if (focusCommandId && publicCommand.commandType === 'activate-tab') {
                 const updates = tabCommandUpdatesRef.current;
@@ -2417,16 +2437,11 @@ export default function Dashboard() {
               setLastTabActionResult((current) => current ? mergeCommandUpdateIntoBatches([current], message)[0] : current);
 
               const before = transientCommandOutcomesRef.current;
-              const tracked = trackTransientCommandResponse(
-                before,
-                message,
-                publicCommand.commandType,
-              );
+              const tracked = before.has(commandId) ? before
+                : trackTransientCommandResponse(before, message, publicCommand.commandType);
               const after = applyTransientCommandUpdate(tracked, message);
               if (after !== before) {
-                transientCommandOutcomesRef.current = after;
-                setTransientPendingControls(pendingTransientControls(after));
-                setTransientCommandVersion((version) => version + 1);
+                publishOutcomes(after);
                 const id = message.commandId || publicCommand.id;
                 const previousEntry = id ? before.get(id) : null;
                 const currentEntry = id ? after.get(id) : null;
@@ -2448,10 +2463,6 @@ export default function Dashboard() {
                 ) {
                   if (currentPollEffect?.active) {
                     setActivePoll(currentPollEffect.poll);
-                    if (previousPollEffect?.poll?.id !== currentPollEffect.poll.id) {
-                      setPollResults([]);
-                      setPollTotalResponses(0);
-                    }
                   } else {
                     setActivePoll(null);
                     setShowPollResultsDialog(false);
@@ -2575,8 +2586,9 @@ export default function Dashboard() {
               });
             }
             if (message.type === 'class-tools-updated') {
-              queryClient.invalidateQueries({ queryKey: ['/api/class-tools/state', activeSchoolIdRef.current] });
-              queryClient.invalidateQueries({ queryKey: [AUTOMATIC_FLIGHT_PATH_SESSION_KEY, activeSchoolIdRef.current] });
+              if (acceptsToolsUpdate(message, activeSchoolIdRef.current, effectiveAuthorityRef.current, contextAuthorityRevisionRef.current)) {
+                void classToolsRefreshRef.current();
+              }
             }
             if (message.type === 'chat-message-delivery') {
               if (!classRealtimeMessageEligibility(message)) return;
@@ -2767,7 +2779,6 @@ export default function Dashboard() {
           setWsConnected(false); setTransportHealthy(false);
           setConnectionPhase(navigator.onLine === false ? 'offline' : 'recovering');
           setWsAuthenticated(false);
-          authenticatedSchoolIdRef.current = null;
           wsRef.current = null;
           if (event.code === 1008) { transportDenied = true; setConnectionPhase('denied'); return; }
           reconnectAttemptsRef.current++;
@@ -2857,22 +2868,9 @@ export default function Dashboard() {
     };
   // Replace the socket when its authenticated school or viewer changes.
   // Other live values are carried through refs.
-  }, [currentUser?.schoolId, currentUser?.id, token]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // Re-authenticate when currentUser becomes available (e.g. token loaded after WS connected)
-  useEffect(() => {
-    const alreadyAuthenticatedForSchool = wsAuthenticated
-      && authenticatedSchoolIdRef.current === currentUser?.schoolId;
-    if (!currentUser?.id || !token || !wsRef.current || wsRef.current.readyState !== WebSocket.OPEN || alreadyAuthenticatedForSchool) return;
-    setWsAuthenticated(false);
-    wsRef.current.send(JSON.stringify({
-      type: 'auth',
-      role: currentUser.role === 'admin' || currentUser.role === 'school_admin' ? 'school_admin' : 'teacher',
-      userId: currentUser.id,
-      userToken: token,
-      schoolId: currentUser.schoolId,
-    }));
-  }, [currentUser?.id, currentUser?.role, currentUser?.schoolId, token, wsConnected, wsAuthenticated]);
+  // The replacement socket authenticates once in onopen, even if the user
+  // becomes available after page load. Do not resend while waiting for auth.
+  }, [currentUser?.schoolId, currentUser?.id, currentUser?.role, token]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const subscriptionGeneration = sessionSubscriptionGenerationRef.current + 1;
@@ -2895,7 +2893,7 @@ export default function Dashboard() {
     };
     const publishState = (status, errorCode = null) => {
       if (stopped || sessionSubscriptionGenerationRef.current !== subscriptionGeneration) return;
-      const next = { status, sessionId: sessionId || null, errorCode, socketGeneration };
+      const next = { status, sessionId: sessionId || null, errorCode, socketGeneration, scopeKey: activityScopeKey };
       sessionSubscriptionStateRef.current = next;
       setSessionSubscriptionState(next);
     };
@@ -2965,6 +2963,7 @@ export default function Dashboard() {
           if (message.type === 'session-subscription-success') {
             publishState('active');
             void recoveryRefreshRef.current();
+            void classToolsRefreshRef.current();
             return;
           }
           const errorCode = typeof message.code === 'string'
@@ -3008,11 +3007,12 @@ export default function Dashboard() {
         }));
       }
     };
-  }, [effectiveActivityId, effectiveAuthorityKey, Boolean(retainedObservedSession), sessionSubscriptionEligible, wsAuthenticated, wsConnected]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [activityScopeKey, effectiveActivityId, effectiveAuthorityKey, Boolean(retainedObservedSession), sessionSubscriptionEligible, wsAuthenticated, wsConnected]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useLayoutEffect(() => {
     knownClassroomCommandIdsRef.current.clear();
     transientCommandOutcomesRef.current = new Map();
+    setDeliverySnapshot(transientCommandOutcomesRef.current);
     windowsFinalStatusReadsRef.current.clear();
     setTransientPendingControls({ timer: false, poll: false });
     setTimerActive(false);
@@ -3038,8 +3038,7 @@ export default function Dashboard() {
       const before = transientCommandOutcomesRef.current;
       const after = expireTransientCommands(before, Date.now());
       if (after !== before) {
-        transientCommandOutcomesRef.current = after;
-        setTransientPendingControls(pendingTransientControls(after));
+        publishOutcomes(after);
         const notified = new Set();
         for (const [id, entry] of after) {
           const previousEntry = before.get(id);
@@ -3050,7 +3049,7 @@ export default function Dashboard() {
           }
         }
       }
-      setTransientCommandVersion((version) => version + 1);
+      if (after === before) setTransientCommandVersion(version => version + 1);
     }, Math.max(0, expiresAt - Date.now()));
 
     return () => {
@@ -3059,7 +3058,7 @@ export default function Dashboard() {
         commandExpiryTimeoutRef.current = null;
       }
     };
-  }, [transientCommandVersion, toast]);
+  }, [transientCommandVersion, toast, publishOutcomes]);
 
   // Windows children do not publish into the Chromebook student socket cache.
   // Read only the commands this view issued, keeping their original authority
@@ -3091,9 +3090,7 @@ export default function Dashboard() {
           const previous = before.get(command.id);
           if (JSON.stringify(previous?.command?.targets) === JSON.stringify(data.command.targets)) return;
           const after = applyTransientCommandUpdate(before, data);
-          transientCommandOutcomesRef.current = after;
-          setTransientPendingControls(pendingTransientControls(after));
-          setTransientCommandVersion(version => version + 1);
+          publishOutcomes(after);
           setLastTabActionResult(current => current ? mergeCommandUpdateIntoBatches([current], data)[0] : current);
           const timerEffect = latestTransientClassroomUiEffect(after, 'timer');
           const pollEffect = latestTransientClassroomUiEffect(after, 'poll');
@@ -3140,9 +3137,9 @@ export default function Dashboard() {
     setTeacherAllowedDomains(prev => new Set(prev).add(domain));
   };
 
-  const isStudentStructurallyCommandable = (student) => (
+  const isStudentStructurallyCommandable = useCallback((student) => (
     (!isStudentInTemporarySupervision(student) || student?.supervisionContext?.id === scheduledSupervisionId) && !isStudentOwnedByAnotherClass(student)
-  );
+  ), [scheduledSupervisionId, isStudentOwnedByAnotherClass]);
   const isStudentCommandable = (student, { allowSafetyUnlock = false } = {}) => {
     if (!isStudentStructurallyCommandable(student)) return false;
     if (student.windowsBrowserMode) return !student.windowsBrowserUnavailable && student.windowsBrowserSources.some(source =>
@@ -3158,12 +3155,12 @@ export default function Dashboard() {
       && studentSupportsCapability(student, 'screenOnlyUnlockV1')
     );
   };
-  const isStudentServerSignOutEligible = (student) => (
+  const isStudentServerSignOutEligible = useCallback((student) => (
     (dashboardCapabilities.ownedClassSession || dashboardCapabilities.scheduledSupervision)
     && isStudentStructurallyCommandable(student)
     && student?.isLoggedIn === true
     && student?.loginState !== 'not_logged_in'
-  );
+  ), [dashboardCapabilities.ownedClassSession, dashboardCapabilities.scheduledSupervision, isStudentStructurallyCommandable]);
   const isStudentSafetyUnlockSelectable = (student) => (
     dashboardCapabilities.allows('unlock-screen')
     && student?.isLoggedIn === true
@@ -3173,13 +3170,13 @@ export default function Dashboard() {
   const isStudentCommandSelectable = (student) => (
     isStudentCommandable(student) || isStudentSafetyUnlockSelectable(student)
   );
-  const signOutSelectionBindingFor = (student) => studentSignOutSelectionBinding({
+  const signOutSelectionBindingFor = useCallback((student) => studentSignOutSelectionBinding({
     schoolId: activeSchoolId,
     viewerId: currentUser?.id,
     mode: dashboardCapabilities.mode,
     ...effectiveAuthority,
     student,
-  });
+  }), [activeSchoolId, currentUser?.id, dashboardCapabilities.mode, effectiveAuthority]);
 
   // Selection handlers. Any selection the teacher makes replaces a selection
   // that was lost automatically (selectionLoss).
@@ -3353,6 +3350,7 @@ export default function Dashboard() {
   const acceptSelectionLossFallback = () => {
     focusSelectionTarget();
     setSelectionLoss(null);
+    if (rosterSearch.narrowed) setSearchQuery('');
   };
   const handleStudentViewChange = (view) => {
     if (dashboardCapabilities.observedOtherClass && view !== 'class') return;
@@ -3560,61 +3558,22 @@ export default function Dashboard() {
     );
   };
 
-  const normalizedSearchQuery = deferredSearchQuery.trim().toLowerCase();
-  const matchesStudentSearch = (student) => {
-    const query = normalizedSearchQuery;
-    return (
-      (student.studentName || '').toLowerCase().includes(query) ||
-      String(student.studentId || '').toLowerCase().includes(query) ||
-      (student.studentEmail || '').toLowerCase().includes(query) ||
-      (student.gradeLevel || '').toLowerCase().includes(query) ||
-      (student.classId ?? '').toLowerCase().includes(query)
-    );
-  };
-
-  const filteredClassStudents = sessionFilteredStudents
-    .filter((student) => {
-      if (roomWorkspace) {
-        if (roomGradeFilter && String(student.gradeLevel || '') !== roomGradeFilter) return false;
-        if (roomClassFilter && !(student.classes || []).some(group => String(group.id) === roomClassFilter)
-          && String(student.classId || '') !== roomClassFilter) return false;
-      }
-      const matchesSubgroup = !selectedSubgroupId || subgroupMembers.has(student.studentId);
-      return matchesStudentSearch(student) && matchesSubgroup;
-    })
-    .sort(compareStudentsByLastName);
-  const availableView = useMemo(() => filterAvailableRoster(availableRoster, {
-    classId: availableClassFilter, grade: availableGradeFilter, query: normalizedSearchQuery, nowMs: availableTestingNowMs,
-  }, compareStudentsByLastName), [availableRoster, availableClassFilter, availableGradeFilter, normalizedSearchQuery, availableTestingNowMs]);
-  const filteredAvailableStudents = availableView.ordinaryStudents;
-  const filteredScheduledCoverageGroups = availableView.scheduledGroups;
-  const selectedAvailableStudents = availableRoster.students.filter(student => selectedStudentIds.has(student.studentId))
-    .sort(compareStudentsByLastName);
-  const availableShownIds = new Set(availableView.students.map(student => student.studentId));
-  const hiddenAvailableSelectionCount = selectedAvailableStudents.filter(student => !availableShownIds.has(student.studentId)).length;
-  const filteredClaimedStudents = claimedPickupStudents
-    .filter(matchesStudentSearch)
-    .sort(compareStudentsByLastName);
-  const filteredStudents = studentView === "available"
-    ? availableView.students
-    : studentView === "claimed"
-      ? filteredClaimedStudents
-      : filteredClassStudents;
-  const roomRerouteStudents = roomWorkspace && !selectionLossActive
-    ? filteredStudents.filter(student => selectedStudentIds.size === 0 || selectedStudentIds.has(student.studentId))
-    : EMPTY_LIST;
-  const roomGrades = roomWorkspace ? [...new Set(students.map(student => String(student.gradeLevel || '')).filter(Boolean))]
-    .sort((left, right) => left.localeCompare(right, undefined, { numeric: true })) : EMPTY_LIST;
-  const roomClasses = roomWorkspace ? [...new Map(students.flatMap(student => student.classes || (student.classId
-    ? [{ id: student.classId, name: student.className || student.classId }] : EMPTY_LIST)).map(group => [String(group.id), group])).values()]
-    .sort((left, right) => String(left.name).localeCompare(String(right.name))) : EMPTY_LIST;
+  const {
+    normalizedSearchQuery, filteredClassStudents, filteredClaimedStudents, filteredStudents, availableView,
+    filteredAvailableStudents, filteredScheduledCoverageGroups, selectedAvailableStudents, availableShownIds,
+    hiddenAvailableSelectionCount, roomRerouteStudents, roomGrades, roomClasses,
+  } = useDashboardRoster({
+    students, sessionFilteredStudents, claimedPickupStudents, availableRoster, studentView, selectedStudentIds,
+    selectedSubgroupId, subgroupMembers, roomWorkspace, roomGradeFilter, roomClassFilter, selectionLossActive,
+    availableClassFilter, availableGradeFilter, availableTestingNowMs, deferredSearchQuery,
+  });
   useLayoutEffect(() => {
     if (!roomWorkspace) return;
     setSelectedStudentIds(new Set());
     setSelectedServerSignOutStudentIds(new Set());
     setSelectedStudentBindingSnapshots(new Map());
   }, [roomWorkspace, roomGradeFilter, roomClassFilter, searchQuery]);
-  const signOutEligibleBindingsKey = JSON.stringify(
+  const signOutEligibleBindingsKey = useMemo(() => JSON.stringify(
     sessionFilteredStudents
       .filter(isStudentServerSignOutEligible)
       .map((student) => ({
@@ -3623,7 +3582,7 @@ export default function Dashboard() {
       }))
       .filter((entry) => entry.bindingSnapshot)
       .sort((left, right) => left.studentId.localeCompare(right.studentId)),
-  );
+  ), [sessionFilteredStudents, isStudentServerSignOutEligible, signOutSelectionBindingFor]);
   const signOutEligibleBindingsByStudent = useMemo(
     () => new Map(JSON.parse(signOutEligibleBindingsKey).map((entry) => [
       entry.studentId,
@@ -4862,26 +4821,26 @@ ${claimedScreenshotTileRequests.map(request => request.queryKey[1]).join(',')}`;
 
   const statsStudents = (studentView === "class" ? sessionFilteredStudents : filteredStudents)
     .filter((student) => !isStudentMonitoringSuppressed(student));
-  const statsMonitoringDisplays = statsStudents.map((student) => (
-    studentView === 'class'
-      ? monitoringDisplayFor(student)
-      : deriveStudentMonitoringDisplay(student, freshnessNowMs)
-  ));
-  const onlineCount = statsMonitoringDisplays.filter((display) => display.kind === 'online').length;
-  const idleCount = statsMonitoringDisplays.filter((display) => display.kind === 'idle').length;
-  const offlineCount = statsMonitoringDisplays.filter((display) => display.kind === 'signed_out').length;
-  const offTaskCount = statsStudents.filter(isStudentOffTask).length;
+  const rosterSearch = classSearchAudience({
+    view: studentView, room: roomWorkspace, observing: dashboardCapabilities.observedOtherClass,
+    query: searchQuery, displayedQuery: normalizedSearchQuery, roster: sessionFilteredStudents,
+    shown: filteredClassStudents, group: selectedSubgroupId ? subgroupMembers : null,
+    selected: selectedStudentIds, signOutOnly: selectedServerSignOutStudentIds, selectionLost: selectionLossActive,
+  });
+  const statusForRoster = student => rosterStatus(student, studentView === 'class'
+    ? monitoringDisplayFor(student)
+    : deriveStudentMonitoringDisplay(student, freshnessNowMs));
+  const statuses = new Map();
+  const statusCounts = { online: 0, idle: 0, signed_out: 0, 'off-task': 0 };
+  for (const student of statsStudents) {
+    const kind = statusForRoster(student);
+    statuses.set(student.studentId, kind);
+    if (kind === 'online' || kind === 'idle' || kind === 'signed_out') statusCounts[kind]++;
+    if (isStudentOffTask(student)) statusCounts['off-task']++;
+  }
   const activeStudentStatusSort = studentView === 'available' ? null : studentStatusSort;
-  const prioritizedStudentIds = activeStudentStatusSort === null ? null : new Set(
-    statsStudents.filter((student, index) => activeStudentStatusSort === 'online'
-      ? statsMonitoringDisplays[index].kind === 'online'
-      : isStudentOffTask(student)).map((student) => student.studentId),
-  );
-  // Reorder only the tiles; preserve the existing filtered command/selection scope.
-  // Stable sorting keeps the normal alphabetical order within both groups.
-  const displayedStudents = prioritizedStudentIds === null ? filteredStudents : [...filteredStudents].sort(
-    (left, right) => Number(prioritizedStudentIds.has(right.studentId)) - Number(prioritizedStudentIds.has(left.studentId)),
-  );
+  // Sort the tiles only. Selection, search matches and command targets keep their own order.
+  const displayedStudents = sortRosterByStatus(filteredStudents, activeStudentStatusSort, statuses, isStudentOffTask);
 
   const resolveActiveCommandTarget = (
     overrideStudentIds = null,
@@ -4897,6 +4856,7 @@ ${claimedScreenshotTileRequests.map(request => request.queryKey[1]).join(',')}`;
     if (subgroupCommandsDisabled) {
       throw new Error('Wait for the selected subgroup roster to finish loading before sending commands.');
     }
+    assertSearchAudience(rosterSearch, overrideStudentIds, commandType, commandPayload);
     const target = resolveCommandTargets({
       mode: dashboardCapabilities.mode,
       sessionStudents: (roomWorkspace && overrideStudentIds === null ? filteredClassStudents : sessionFilteredStudents).map((student) => ({
@@ -5129,10 +5089,7 @@ ${claimedScreenshotTileRequests.map(request => request.queryKey[1]).join(',')}`;
       continue;
     }
 
-    const display = studentView === 'class'
-      ? monitoringDisplayFor(student)
-      : deriveStudentMonitoringDisplay(student, freshnessNowMs);
-    switch (display.kind) {
+    switch (statuses.get(student.studentId) ?? statusForRoster(student)) {
       case 'online':
       case 'idle':
         bannerCounts.connected += 1;
@@ -5171,6 +5128,8 @@ ${claimedScreenshotTileRequests.map(request => request.queryKey[1]).join(',')}`;
     ? `${subgroupName || 'Subgroup'} roster unavailable`
     : selectionLossActive && selectedServerSignOutStudentIds.size === 0
     ? SELECTION_CLEARED_TARGET_LABEL
+    : rosterSearch.needsChoice
+    ? rosterSearch.pending ? 'Updating search…' : 'Choose recipients · ' + rosterSearch.shown + ' of ' + rosterSearch.total + ' shown'
     : studentView === 'claimed' && selectedStudentIds.size === 0
     ? `${targetStudents.length} claimed student${targetStudents.length === 1 ? '' : 's'} in ${claimedTargetContextCount} supervision group${claimedTargetContextCount === 1 ? '' : 's'}${claimedSearchDisclosure}`
     : selectedStudentIds.size > 0
@@ -5230,6 +5189,8 @@ ${claimedScreenshotTileRequests.map(request => request.queryKey[1]).join(',')}`;
   // The Flight Path / Block List chevron menus hold Remove and Status. Their
   // visibility is derived from the same gates as the items they contain rather
   // than assumed from Apply: claimed-coverage mode can allow Apply but not Remove.
+  const savedControls = canUseRemoteControls && studentView === 'class' && effectiveAuthority
+    ? savedRestrictionCounts(statsStudents, effectiveAuthority, freshnessNowMs) : null;
   const flightPathMenuAvailable = dashboardCapabilities.allows('remove-flight-path') || studentView === "class";
   const blockListMenuAvailable = dashboardCapabilities.allows('remove-block-list') || studentView === "class";
   const availableGroupSections = availableView.sections;
@@ -5343,6 +5304,8 @@ ${claimedScreenshotTileRequests.map(request => request.queryKey[1]).join(',')}`;
     })
     .sort((a, b) => a.studentName.localeCompare(b.studentName) || a.title.localeCompare(b.title));
 
+  const staleTabs = staleTabSelections(openTabs, selectedTabsToClose);
+  const discardStaleTabs = () => setSelectedTabsToClose(current => new Set([...current].filter(key => !staleTabs.has(key))));
   const openTabsByStudent = openTabs.reduce((groups, tab) => {
     const key = tab.studentId;
     if (!groups[key]) groups[key] = { studentId: tab.studentId, studentName: tab.studentName, tabs: [] };
@@ -5388,11 +5351,6 @@ ${claimedScreenshotTileRequests.map(request => request.queryKey[1]).join(',')}`;
       }
     });
   }, [freshnessNowMs, isStudentMonitoringSuppressed, monitoringDisplayFor, settings, students, toast]);
-
-  useEffect(() => {
-    const hasAttention = activeClassroomStates.some((state) => state.stateType === 'attention');
-    setAttentionActive(hasAttention);
-  }, [activeClassroomStates]);
 
   const performLogout = async () => {
     setLogoutPending(true);
@@ -5664,7 +5622,14 @@ ${claimedScreenshotTileRequests.map(request => request.queryKey[1]).join(',')}`;
     );
   };
 
-  const decorateCommandResponse = (data, commandType) => {
+  const commandDelivery = useCommandDelivery({
+    scopeKey: commandControlScopeKey, request: requestActivityApi, authority: effectiveAuthority,
+    entries: transientCommandOutcomesRef, snapshot: deliverySnapshot, onStatus: publishOutcomes,
+    revisionFor: command => command.contextAuthorityRevision
+      ?? claimedPreviewContextById.get(command.supervisionContextId)?.contextAuthorityRevision,
+  });
+
+  const decorateCommandResponse = (data, commandType, serial) => {
     const commandId = data?.command?.id;
     for (const id of [commandId, ...(data?.commands || []).map(command => command?.id)].filter(Boolean)) {
       knownClassroomCommandIdsRef.current.add(id);
@@ -5686,9 +5651,7 @@ ${claimedScreenshotTileRequests.map(request => request.queryKey[1]).join(',')}`;
       commandType,
     );
     if (tracked !== transientCommandOutcomesRef.current) {
-      transientCommandOutcomesRef.current = tracked;
-      setTransientPendingControls(pendingTransientControls(tracked));
-      setTransientCommandVersion((version) => version + 1);
+      publishOutcomes(tracked);
     }
     const studentNames = commandStudentNames([...students, ...claimedPickupStudents]);
     const trackedEntry = [commandId, ...(data?.commands || []).map((command) => command?.id)]
@@ -5732,8 +5695,16 @@ ${claimedScreenshotTileRequests.map(request => request.queryKey[1]).join(',')}`;
       targetLabel: targetBannerLabel,
       createdAt: new Date().toISOString(),
     };
+    commandDelivery.record(decorated, commandType, serial);
     return decorated;
   };
+
+  const retryFailedControls = group => commandDelivery.retry(group, (response, type, serial) => {
+    const result = decorateCommandResponse(response, type, serial);
+    toast(result.deliveryFeedback);
+    void queryClient.invalidateQueries({ queryKey: ['/api/commands/active-state', activeSchoolId, currentUser?.id, effectiveAuthorityKey] });
+    void refetchStudents();
+  });
 
   const dispatchBrowserAwareCommand = async (request, rows, authority, legacyEndpoint, revision = contextAuthorityRevision) => {
     const parts = partitionWindowsBrowserCommand({ request, students: rows, authority, legacyEndpoint,
@@ -5753,6 +5724,7 @@ ${claimedScreenshotTileRequests.map(request => request.queryKey[1]).join(',')}`;
   };
   const postClassroomCommand = async (commandType, commandPayload, options = {}) => {
     const { request, target } = buildCommandRequest(commandType, commandPayload, options);
+    const serial = commandDelivery.begin();
     const commandAuthorityKey = activityAuthorityKey(request);
     const commandScope = activityScopeKey;
     const commandFocusScope = commandControlScopeKey;
@@ -5772,13 +5744,14 @@ ${claimedScreenshotTileRequests.map(request => request.queryKey[1]).join(',')}`;
       ...data,
       request,
       targetStudentIds: target.targetStudentIds,
-    }, commandType);
+    }, commandType, serial);
   };
 
   const postClaimedCommand = async (commandType, commandPayload, options = {}) => {
     const commandScope = activityScopeKey;
     const commandFocusScope = commandControlScopeKey;
     const target = resolveActiveCommandTarget(options.studentIds ?? null, { commandType, commandPayload });
+    const serial = commandDelivery.begin();
     const settlements = await Promise.allSettled(target.groups.map((group) =>
       dispatchBrowserAwareCommand({
         targetScope: "students",
@@ -5796,7 +5769,7 @@ ${claimedScreenshotTileRequests.map(request => request.queryKey[1]).join(',')}`;
     return decorateCommandResponse({
       ...combined,
       targetStudentIds: target.targetStudentIds,
-    }, commandType);
+    }, commandType, serial);
   };
 
   const postActiveCommand = (commandType, commandPayload, options = {}) => {
@@ -6177,9 +6150,9 @@ ${claimedScreenshotTileRequests.map(request => request.queryKey[1]).join(',')}`;
       const parsed = parseTabSelectionKey(compositeKey);
       if (parsed) tabsToClose.push(parsed);
     });
-    if (tabsToClose.length !== selectedTabsToClose.size) {
+    if (staleTabs.size || tabsToClose.length !== selectedTabsToClose.size) {
       toast({ variant: "destructive", title: "Tabs changed", description: "Refresh the tab list and select the tabs again." });
-      setSelectedTabsToClose(new Set());
+      discardStaleTabs();
       return;
     }
     closeTabsMutation.mutate({
@@ -6646,10 +6619,7 @@ ${claimedScreenshotTileRequests.map(request => request.queryKey[1]).join(',')}`;
         },
         readCommand: (command, signal) => {
           assertCurrent();
-          const authority = activityAuthority(command) || activityAuthority({ teachingSessionId: command.sessionId }) || effectiveAuthority;
-          const context = claimedPreviewContextById.get(authority?.supervisionContextId);
-          return requestActivityApi('GET', `${command.transport === 'windows' ? '/classpilot/windows/commands' : '/classpilot/commands'}/${encodeURIComponent(command.id)}${command.transport === 'windows' ? '' : '/status'}?${activityAuthorityQuery(authority)}`,
-            undefined, { signal, contextAuthorityRevision: context?.contextAuthorityRevision });
+          return commandDelivery.readStatus(command, signal);
         },
       });
       assertCurrent();
@@ -6737,8 +6707,8 @@ ${claimedScreenshotTileRequests.map(request => request.queryKey[1]).join(',')}`;
   });
 
   const handleAttentionMode = (active, event) => {
-    if (!active) { attentionModeMutation.mutate({ active, message: attentionMessage }); return; }
     if (attentionModeMutation.isPending || recipientSendBusyRef.current === 'attention') return;
+    if (!active) { attentionModeMutation.mutate({ active, message: attentionMessage }); return; }
     const recipients = takeSnapshotRecipients('attention', 'attention-mode', { active: true, message: attentionMessage }, { repeatGesture: event?.detail > 1 });
     if (!recipients) return;
     recipientSendBusyRef.current = 'attention';
@@ -6762,6 +6732,7 @@ ${claimedScreenshotTileRequests.map(request => request.queryKey[1]).join(',')}`;
     onSuccess: (data, variables) => {
       toast(recipientDeliveryToast(data.deliveryFeedback, variables.recipients));
       setShowPollDialog(false); setPollQuestion(""); setPollOptions(["", ""]); clearRecipientSnapshot('poll');
+      void classTools.refresh();
     },
     onError: (error) => {
       if (error?.name === 'AbortError') return; toast({ variant: "destructive", title: "Error", description: error.message }); },
@@ -6770,7 +6741,7 @@ ${claimedScreenshotTileRequests.map(request => request.queryKey[1]).join(',')}`;
 
   const closePollMutation = useMutation({
     mutationFn: async ({ pollId }) => postClassroomCommand('poll', { action: 'close', pollId }),
-    onSuccess: (data) => { toast(data.deliveryFeedback); },
+    onSuccess: (data) => { toast(data.deliveryFeedback); void classTools.refresh(); },
     onError: (error) => {
       if (error?.name === 'AbortError') return; toast({ variant: "destructive", title: "Error", description: error.message }); },
   });
@@ -7107,31 +7078,10 @@ ${claimedScreenshotTileRequests.map(request => request.queryKey[1]).join(',')}`;
     },
   });
 
-  // Poll result reads start only after the device-reported ACK activates the
-  // poll. Clearing activePoll on an acknowledged close tears the interval down.
-  useEffect(() => {
-    const pollId = activePoll?.id;
-    if (!pollId) return undefined;
-    let cancelled = false;
-
-    const fetchPollResults = async () => {
-      try {
-        const data = await requestActivityApi('GET', `/polls/${pollId}/results`);
-        if (cancelled) return;
-        setPollResults(data.results || []);
-        setPollTotalResponses(data.totalResponses || 0);
-      } catch (err) {
-        if (!cancelled) console.error('Error fetching poll results:', err);
-      }
-    };
-
-    void fetchPollResults();
-    const interval = setInterval(fetchPollResults, 2000);
-    return () => {
-      cancelled = true;
-      clearInterval(interval);
-    };
-  }, [activePoll?.id, requestActivityApi]);
+  const { pollResults, pollTotalResponses, pollResultsUnavailable } = useClassroomPollResults({
+    state: classTools.data, pollId: activePoll?.id, scopeKey: activityScopeKey, request: requestActivityApi,
+    visible: showPollResultsDialog || (chatView.open && chatView.tab === 'activities'),
+  });
 
   const handleCreatePoll = (event) => {
     if (pollMutation.isPending || recipientSendBusyRef.current === 'poll') return;
@@ -7420,62 +7370,41 @@ ${claimedScreenshotTileRequests.map(request => request.queryKey[1]).join(',')}`;
         {/* Stats Cards */}
         {canShowStudentWorkspace && (
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-            <button
-              type="button"
-              onClick={() => setStudentStatusSort((current) => current === 'online' ? null : 'online')}
-              aria-pressed={activeStudentStatusSort === 'online'}
-              disabled={studentView === 'available' || (activeStudentStatusSort !== 'online' && (!classStudentCountsKnown || onlineCount === 0))}
-              title={studentView === 'available' ? 'Sorting is available in Class and My room' : activeStudentStatusSort === 'online' ? 'Click again to restore normal order' : 'Show online students first'}
-              data-testid="button-sort-online"
-              className={`chrome-stat p-5 rounded-xl text-left bg-green-500/10 border border-green-500/20 dark:bg-green-500/10 dark:border-green-500/20 transition-all duration-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-default ${activeStudentStatusSort === 'online' ? 'ring-2 ring-green-500 bg-green-500/20 dark:bg-green-500/20' : 'enabled:cursor-pointer enabled:hover:bg-green-500/20'}`}
-            >
-              <div className="flex items-center gap-4">
-                <div className="h-12 w-12 rounded-xl bg-green-500 flex items-center justify-center"><Users className="h-6 w-6 text-white" /></div>
-                <div><p className="text-[28px] font-bold text-foreground" data-testid="text-online-count">{classStudentCountsKnown ? onlineCount : '—'}</p><p className="text-[13px] text-green-500 font-medium">{desktopSourcesEnabled ? 'Browser online' : 'Online Now'}</p></div>
-              </div>
-            </button>
-            <div className="chrome-stat p-5 rounded-xl bg-amber-500/10 border border-amber-500/20 dark:bg-amber-500/10 dark:border-amber-500/20 transition-all duration-300">
-              <div className="flex items-center gap-4">
-                <div className="h-12 w-12 rounded-xl bg-amber-500 flex items-center justify-center"><Activity className="h-6 w-6 text-slate-900" /></div>
-                <div><p className="text-[28px] font-bold text-foreground" data-testid="text-idle-count">{classStudentCountsKnown ? idleCount : '—'}</p><p className="text-[13px] text-amber-500 font-medium">{desktopSourcesEnabled ? 'Browser idle' : 'Idle'}</p></div>
-              </div>
-            </div>
-            <div className="chrome-stat p-5 rounded-xl bg-slate-500/10 border border-slate-500/20 dark:bg-slate-500/10 dark:border-slate-500/20 transition-all duration-300">
-              <div className="flex items-center gap-4">
-                <div className="h-12 w-12 rounded-xl bg-slate-500 flex items-center justify-center"><WifiOff className="h-6 w-6 text-white" /></div>
-                <div><p className="text-[28px] font-bold text-foreground" data-testid="text-offline-count">{classStudentCountsKnown ? offlineCount : '—'}</p><p className="text-[13px] text-muted-foreground font-medium">{desktopSourcesEnabled ? 'Browser signed out' : 'Not logged in'}</p></div>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => setStudentStatusSort((current) => current === 'off-task' ? null : 'off-task')}
-              aria-pressed={activeStudentStatusSort === 'off-task'}
-              disabled={studentView === 'available' || (activeStudentStatusSort !== 'off-task' && (!classStudentCountsKnown || offTaskCount === 0))}
-              title={studentView === 'available' ? 'Sorting is available in Class and My room' : activeStudentStatusSort === 'off-task' ? 'Click again to restore normal order' : 'Show off-task students first'}
-              data-testid="button-sort-offtask"
-              className={`chrome-stat p-5 rounded-xl text-left bg-red-500/10 border border-red-500/20 dark:bg-red-500/10 dark:border-red-500/20 transition-all duration-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-default ${activeStudentStatusSort === 'off-task' ? 'ring-2 ring-red-500 bg-red-500/20 dark:bg-red-500/20' : 'enabled:cursor-pointer enabled:hover:bg-red-500/20'}`}
-            >
-              <div className="flex items-center gap-4">
-                <div className="h-12 w-12 rounded-xl bg-red-500 flex items-center justify-center"><AlertTriangle className="h-6 w-6 text-white" /></div>
-                <div><p className="text-[28px] font-bold text-foreground" data-testid="text-offtask-count">{classStudentCountsKnown ? offTaskCount : '—'}</p><p className="text-[13px] text-red-500 font-medium">{desktopSourcesEnabled ? 'Browser off-task' : 'Off-Task Alert'}</p></div>
-              </div>
-            </button>
+            <RosterStatusCards sort={activeStudentStatusSort} onSort={setStudentStatusSort} counts={statusCounts}
+              known={classStudentCountsKnown} available={studentView === 'available'} browser={desktopSourcesEnabled} />
           </div>
         )}
 
         {/* Search Bar + Selection Controls */}
-        {canShowStudentWorkspace ? (
-          <p role="status" className={activeStudentStatusSort ? 'page-heading -mt-3 mb-4 text-xs text-muted-foreground' : 'sr-only'} data-testid="student-sort-status">
-            {activeStudentStatusSort === 'online' ? `Showing online students first. Click ${desktopSourcesEnabled ? 'Browser online' : 'Online Now'} again to reset.`
-              : activeStudentStatusSort === 'off-task' ? `Showing off-task students first. Click ${desktopSourcesEnabled ? 'Browser off-task' : 'Off-Task Alert'} again to reset.`
-                : 'Showing students in normal order.'}
-          </p>
-        ) : null}
 
         {canShowStudentWorkspace && (
           <div className="flex items-center justify-between gap-4 flex-wrap mb-5">
-            <div className="flex min-w-0 flex-wrap items-end gap-3">
-              <input type="text" aria-label="Search students" placeholder="Search student" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} data-testid="input-search-students" className="w-full sm:w-[300px] px-4 py-3 text-sm rounded-lg border border-border bg-card text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-amber-400 transition-colors" />
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <input type="text" aria-label="Search students" placeholder="Search student" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} data-testid="input-search-students" className="h-11 w-full sm:w-[248px] px-4 py-2 text-sm rounded-lg border border-border bg-card text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-amber-400 transition-colors" />
+              {studentView === "class" && subgroups.length > 0 && (
+                <label className={`inline-flex h-11 min-w-0 max-w-full items-center gap-2 rounded-lg border bg-card px-3 text-sm font-medium focus-within:ring-2 focus-within:ring-ring ${selectedSubgroupId ? "border-pink-300 text-pink-600 dark:text-pink-400" : "border-input text-muted-foreground"}`}>
+                  <UsersRound className="h-4 w-4" />
+                  <span className="sr-only">Filter by subgroup</span>
+                  <select
+                    value={selectedSubgroupId}
+                    onChange={(event) => {
+                      setSelectionLoss(null);
+                      setSelectedSubgroupId(event.target.value);
+                      setSelectedStudentIds(new Set());
+                      setSelectedServerSignOutStudentIds(new Set());
+                      setSelectedStudentBindingSnapshots(new Map());
+                    }}
+                    data-testid="select-subgroup-filter"
+                    aria-label="Filter by subgroup"
+                    className="min-w-0 max-w-[170px] focus-visible:outline-none bg-transparent outline-none"
+                  >
+                    <option value="">All Students</option>
+                    {subgroups.map((subgroup) => (
+                      <option key={subgroup.id} value={subgroup.id}>{subgroup.name}</option>
+                    ))}
+                  </select>
+                </label>
+              )}
               {studentView === 'available' ? <>
                 <label className="grid min-w-0 max-w-full gap-1 text-xs font-medium">Class
                   <select aria-label="Filter available by class" value={availableClassFilter} onChange={event => setAvailableClassFilter(event.target.value)}
@@ -7504,23 +7433,33 @@ ${claimedScreenshotTileRequests.map(request => request.queryKey[1]).join(',')}`;
               </> : null}
             </div>
             <div className="flex min-w-0 flex-wrap items-center gap-3">
-              <div ref={selectionTargetRef} tabIndex={-1} className="px-4 py-2 rounded-lg bg-amber-400 text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" data-testid="badge-selection-count">
+              <div ref={selectionTargetRef} tabIndex={-1} className="min-w-0 max-w-full break-words px-4 py-2 rounded-lg bg-amber-400 text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" data-testid="badge-selection-count">
                 <div className="text-[13px] font-semibold">{dashboardCapabilities.observedOtherClass ? 'Viewing' : 'Target'}: {activeClassName} - {displayedTargetBannerLabel}</div>
                 <div className="text-[11px] font-medium opacity-80">{desktopSourcesEnabled ? 'Browser: ' : ''}{displayedTargetConnectionLabel}</div>
+                {rosterSearch.hidden > 0 && <div className="text-xs font-semibold" data-testid="selection-hidden-by-search">
+                  {rosterSearch.hidden} selected outside this search
+                </div>}
               </div>
               {!dashboardCapabilities.observedOtherClass ? (
                 <>
                   <button
                     onClick={selectAll}
-                    disabled={signOutOnlySelectionActive || selectAllStudents.length === 0 || (
+                    disabled={rosterSearch.pending || signOutOnlySelectionActive || selectAllStudents.length === 0 || (
                       (studentView === 'available' || selectedStudentIds.size === selectAllStudents.length)
                       && selectAllStudents.every(student => selectedStudentIds.has(student.studentId))
                     )}
                     className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-[13px] font-medium bg-transparent border border-border text-muted-foreground hover:bg-card transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                     data-testid="button-select-all-students"
                   >
-                    <Users className="h-4 w-4" /> {studentView === 'available' ? 'Select shown' : 'Select All'} ({selectAllStudents.length})
+                    <Users className="h-4 w-4" /> {studentView === 'available' || rosterSearch.narrowed ? 'Select shown' : 'Select All'} ({selectAllStudents.length})
                   </button>
+                  {rosterSearch.needsChoice && <Button type="button" size="sm" variant="outline" data-testid="button-search-use-all"
+                    disabled={rosterSearch.pending || subgroupCommandsDisabled || !rosterSearch.total}
+                    onClick={() => { focusSelectionTarget(); setSearchQuery(''); }}>
+                    {selectionLossActionLabel(selectionLossScope)}
+                  </Button>}
+                  {rosterSearch.hidden > 0 && <Button type="button" size="sm" variant="outline" data-testid="button-search-show-selected"
+                    onClick={() => { focusSelectionTarget(); setSearchQuery(''); }}>Clear search</Button>}
                   <button onClick={clearSelection} disabled={selectedStudentIds.size === 0 && selectedServerSignOutStudentIds.size === 0} className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-[13px] font-medium bg-transparent border border-border text-muted-foreground hover:bg-card transition-colors disabled:opacity-50 disabled:cursor-not-allowed" data-testid="button-clear-selection">
                     Clear Selection
                   </button>
@@ -7566,12 +7505,7 @@ ${claimedScreenshotTileRequests.map(request => request.queryKey[1]).join(',')}`;
               disabled={subgroupCommandsDisabled || nonRestrictionSelectionActive}
               assertCurrent={() => { if (commandControlScopeRef.current !== commandControlScopeKey) throw new DOMException('Classroom assignment changed', 'AbortError'); }}
               postCommand={(type, payload, studentIds) => postActiveCommand(type, payload, { studentIds })}
-              readCommand={(command, signal) => {
-                const authority = activityAuthority(command) || activityAuthority({ teachingSessionId: command.sessionId }) || effectiveAuthority;
-                const context = claimedPreviewContextById.get(authority?.supervisionContextId);
-                return requestActivityApi('GET', `${command.transport === 'windows' ? '/classpilot/windows/commands' : '/classpilot/commands'}/${encodeURIComponent(command.id)}${command.transport === 'windows' ? '' : '/status'}?${activityAuthorityQuery(authority)}`, undefined,
-                  { signal, contextAuthorityRevision: context?.contextAuthorityRevision });
-              }}
+              readCommand={commandDelivery.readStatus}
             />}
             {dashboardCapabilities.allows('lock-screen') && <Button size="sm" variant="outline" onClick={handleLockScreen} disabled={subgroupCommandsDisabled || signOutOnlySelectionActive || !exactSelectedTargetsResolved || lockScreenMutation.isPending || unlockScreenMutation.isPending} title={exactSelectedTargetsResolved ? 'Focus selected students on their current website or a specific destination' : 'Select one or more students first'} data-testid="button-lock-screen" className="text-amber-600 dark:text-amber-400"><Lock className="h-4 w-4 mr-2" />Set Focus</Button>}
             {dashboardCapabilities.allows('unlock-screen') && <Button size="sm" variant="outline" onClick={handleUnlockScreen} disabled={subgroupCommandsDisabled || signOutOnlySelectionActive || !selectedTargetsSupportScreenOnlyUnlock || lockScreenMutation.isPending || unlockScreenMutation.isPending} title={!exactSelectedUnlockTargetsResolved ? 'Select one or more students first' : selectedTargetsSupportScreenOnlyUnlock ? 'Stop Focus while preserving Flight Paths and other restrictions' : 'ClassPilot extension update required for every selected student'} data-testid="button-unlock-screen" className="text-amber-600 dark:text-amber-400"><Unlock className="h-4 w-4 mr-2" />Stop Focus</Button>}
@@ -7589,6 +7523,7 @@ ${claimedScreenshotTileRequests.map(request => request.queryKey[1]).join(',')}`;
                         data-testid="button-flight-path-menu"
                         className={`px-2 text-purple-600 dark:text-purple-400${dashboardCapabilities.allows('apply-flight-path') ? ' -ml-px rounded-l-none' : ''}`}
                       >
+                        <SavedRestrictionCount count={savedControls?.flightPath} />
                         <ChevronDown className="h-4 w-4" />
                       </Button>
                     </DropdownMenuTrigger>
@@ -7614,6 +7549,7 @@ ${claimedScreenshotTileRequests.map(request => request.queryKey[1]).join(',')}`;
                         data-testid="button-block-list-menu"
                         className={`px-2 text-red-600 dark:text-red-400${dashboardCapabilities.allows('apply-block-list') ? ' -ml-px rounded-l-none' : ''}`}
                       >
+                        <SavedRestrictionCount count={savedControls?.blockList} />
                         <ChevronDown className="h-4 w-4" />
                       </Button>
                     </DropdownMenuTrigger>
@@ -7644,34 +7580,20 @@ ${claimedScreenshotTileRequests.map(request => request.queryKey[1]).join(',')}`;
                 : signOutOnlySelectionActive ? 'Clear the sign-out-only selection before using Focus tools.'
                   : !exactSelectedUnlockTargetsResolved ? 'Some selected students are unavailable. Refresh the selection before stopping Focus.'
                     : !selectedTargetsSupportScreenOnlyUnlock ? 'One or more selected browsers have not reported support for Stop Focus. Reconnect or update ClassPilot, then try again.' : '')}</p>}
+            <SavedRestrictionSummary counts={savedControls} stale={classStudentRefreshFailed}
+              onViewPath={signOutOnlySelectionActive ? undefined : () => setShowFlightPathViewerDialog(true)}
+              onViewList={signOutOnlySelectionActive ? undefined : () => setShowBlockListViewerDialog(true)}
+              onReleaseAttention={attentionActive && dashboardCapabilities.allows('attention-mode') ? () => handleAttentionMode(false) : undefined}
+              attentionPending={nonRestrictionSelectionActive || subgroupCommandsDisabled || attentionModeMutation.isPending} />
           </div>
         )}
 
-        {studentView === "class" && subgroups.length > 0 && (
-          <div className="mb-4 flex items-center gap-2">
-            <label className={`inline-flex h-8 items-center gap-2 rounded-md border bg-background px-3 text-xs font-medium shadow-sm ${selectedSubgroupId ? "border-pink-300 text-pink-600 dark:text-pink-400" : "border-input text-pink-600 dark:text-pink-400"}`}>
-              <UsersRound className="h-4 w-4" />
-              <span className="sr-only">Filter by subgroup</span>
-              <select
-                value={selectedSubgroupId}
-                onChange={(event) => {
-                  setSelectionLoss(null);
-                  setSelectedSubgroupId(event.target.value);
-                  setSelectedStudentIds(new Set());
-                  setSelectedServerSignOutStudentIds(new Set());
-                  setSelectedStudentBindingSnapshots(new Map());
-                }}
-                data-testid="select-subgroup-filter"
-                aria-label="Filter by subgroup"
-                className="max-w-[170px] bg-transparent outline-none"
-              >
-                <option value="">All Students</option>
-                {subgroups.map((subgroup) => (
-                  <option key={subgroup.id} value={subgroup.id}>{subgroup.name}</option>
-                ))}
-              </select>
-            </label>
-          </div>
+        {canUseRemoteControls && studentView !== 'available' && commandDelivery.active && (
+          <LastCommandDelivery key={commandDelivery.active.serial}
+            delivery={commandDelivery.active} rows={commandDelivery.rows}
+            onRefresh={commandDelivery.refresh}
+            onRetry={dashboardCapabilities.allows(commandDelivery.active.commandType) && !signOutOnlySelectionActive
+              ? retryFailedControls : undefined} />
         )}
 
         {classStudentRefreshFailed ? (
@@ -8108,14 +8030,7 @@ ${claimedScreenshotTileRequests.map(request => request.queryKey[1]).join(',')}`;
                 && !isStudentCommandSelectable(student);
               const safetyUnlockSelectionAvailable = isStudentSafetyUnlockSelectable(student);
               const persistentRestrictionSelectionAvailable = isStudentLateSignInRestrictionEligible(student);
-              const tileStudent = supervisedElsewhere
-                ? {
-                    studentId: student.studentId,
-                    studentName: student.studentName,
-                    supervisionState: student.supervisionState,
-                    supervisionContext: student.supervisionContext,
-                  }
-                : student;
+              const tileStudent = supervisedElsewhere ? maskedStudent(student) : student;
               const supportsNegotiatedLiveView = studentSupportsCapability(
                 student,
                 'liveViewNegotiationV1',
@@ -8192,7 +8107,7 @@ ${claimedScreenshotTileRequests.map(request => request.queryKey[1]).join(',')}`;
                       ? (opener) => openChatThread(student.studentId, opener)
                       : undefined}
                     canStartChat={classAndSchoolMessagingEnabled && chat.canReplyTo(student.studentId)}
-                    blockedDomains={supervisedElsewhere ? EMPTY_LIST : settings?.blockedDomains || []}
+                    blockedDomains={supervisedElsewhere ? EMPTY_LIST : settings?.blockedDomains || EMPTY_LIST}
                     isOffTask={!supervisedElsewhere && isStudentOffTask(student)}
                     isAbsent={!supervisedElsewhere && absentIds.has(student.studentId)}
                     isSelected={!supervisedElsewhere && (
@@ -8764,6 +8679,10 @@ ${claimedScreenshotTileRequests.map(request => request.queryKey[1]).join(',')}`;
           <DialogHeader><DialogTitle>Manage Tabs ({openTabs.length})</DialogTitle>{manageTabsStudentIds ? <DialogDescription>{manageTabsTargetLabel}</DialogDescription> : null}</DialogHeader>
           {manageTabsStudentIds ? null : <CommandRecipients summaryAs={DialogDescription} offerCancel={false} {...recipientDialogProps('manage-tabs')} />}
           <div className="space-y-4 py-4">
+            {staleTabs.size > 0 && <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-400 p-3 text-sm">
+              <span>{staleTabs.size === 1 ? 'One selected tab changed or became unavailable.' : staleTabs.size + ' selected tabs changed or became unavailable.'} Review the current tabs before closing them.</span>
+              <Button type="button" size="sm" variant="outline" onClick={discardStaleTabs}>Clear changed selections</Button>
+            </div>}
             {openTabs.length === 0 ? (
               <p className="text-sm text-muted-foreground py-8 text-center">No tabs are currently open for this target</p>
             ) : (
@@ -8840,7 +8759,7 @@ ${claimedScreenshotTileRequests.map(request => request.queryKey[1]).join(',')}`;
           )}
           <DialogFooter className="flex-col sm:flex-row gap-2">
             <Button variant="outline" onClick={closeManageTabsDialog} data-testid="button-close-tabs-dialog">Done</Button>
-            {selectedTabsToClose.size > 0 && <Button variant="destructive" onClick={handleCloseTabs} disabled={closeTabsMutation.isPending} data-testid="button-close-selected-tabs"><X className="h-4 w-4 mr-2" />Close Selected ({selectedTabsToClose.size})</Button>}
+            {selectedTabsToClose.size > 0 && <Button variant="destructive" onClick={handleCloseTabs} disabled={closeTabsMutation.isPending || staleTabs.size > 0} data-testid="button-close-selected-tabs"><X className="h-4 w-4 mr-2" />Close Selected ({selectedTabsToClose.size})</Button>}
             {openTabs.length > 0 && <Button variant="destructive" onClick={handleCloseAllTabs} onKeyDown={ignoreHeldEnter} disabled={closeTabsMutation.isPending} title="Bulk close remains available for older extension versions" data-testid="button-close-all-tabs"><TabletSmartphone className="h-4 w-4 mr-2" />{recipientSendLabel('manage-tabs', 'Close All Tabs (bulk)', 'close-all-tabs')}</Button>}
           </DialogFooter>
         </DialogContent>
@@ -9191,7 +9110,7 @@ ${claimedScreenshotTileRequests.map(request => request.queryKey[1]).join(',')}`;
       <Dialog open={showPollResultsDialog} onOpenChange={setShowPollResultsDialog}>
         <DialogContent className="max-w-lg" data-testid="dialog-poll-results">
           <DialogHeader><DialogTitle>Poll Results</DialogTitle><DialogDescription>{activePoll?.question}</DialogDescription></DialogHeader>
-          <div className="space-y-4 py-4">
+          {pollResultsUnavailable ? <p role="status">Results are unavailable. Retrying automatically…</p> : <div className="space-y-4 py-4">
             <div className="text-center text-2xl font-bold text-violet-600 dark:text-violet-400">{pollTotalResponses} response{pollTotalResponses !== 1 ? 's' : ''}</div>
             <div className="space-y-3">
               {activePoll?.options.map((option, index) => {
@@ -9212,7 +9131,7 @@ ${claimedScreenshotTileRequests.map(request => request.queryKey[1]).join(',')}`;
                 );
               })}
             </div>
-          </div>
+          </div>}
           <DialogFooter>
             <Button variant="outline" onClick={() => setShowPollResultsDialog(false)} data-testid="button-close-results">Close</Button>
             <Button variant="destructive" onClick={handleClosePoll} disabled={closePollMutation.isPending} data-testid="button-end-poll"><X className="h-4 w-4 mr-2" />End Poll</Button>
@@ -9237,7 +9156,7 @@ ${claimedScreenshotTileRequests.map(request => request.queryKey[1]).join(',')}`;
           key={activityScopeKey}
           storageKey={`classpilot-tools:${activeSchoolId}:${currentUser?.id}`}
           open={chatView.open} tab={chatView.tab} suspended={Boolean(selectedStudentRow && !selectedStudentDetailsRevoked)}
-          onOpen={(opener) => { chatOpenerRef.current = opener; setChatView(current => ({ ...current, open: true })); }}
+          onOpen={(opener, tab) => { chatOpenerRef.current = opener; setChatView(current => ({ ...current, open: true, tab: tab ?? current.tab })); }}
           onNextUnread={(opener) => openChatThread(nextUnreadConversationId, opener)}
           onClose={closeChatDrawer} onTabChange={(tab) => setChatView(current => ({ ...current, tab }))}
           onReserveWidth={setClassToolsReservedWidth}
@@ -9246,6 +9165,7 @@ ${claimedScreenshotTileRequests.map(request => request.queryKey[1]).join(',')}`;
             selectedCount: selectedStudentIds.size,
             // A selection the Dashboard cleared refuses the group or class fallback.
             selectionLost: selectionLossActive,
+            searchChoiceRequired: rosterSearch.needsChoice,
             // Students ticked for sign-out only block every other control.
             signOutOnlyCount: selectedServerSignOutStudentIds.size,
             subgroupSelected: Boolean(selectedSubgroupId),
@@ -9268,6 +9188,7 @@ ${claimedScreenshotTileRequests.map(request => request.queryKey[1]).join(',')}`;
             // Like the footer, never the group or class a lost selection
             // refuses; a click explains the refusal (SELECTION_LOST).
             selectionLost: selectionLossActive,
+            searchChoiceRequired: rosterSearch.needsChoice,
             // Nor while a sign-out-only selection blocks the dialog too.
             signOutOnlyCount: selectedServerSignOutStudentIds.size,
             subgroupName: selectedSubgroupId ? subgroupName || 'selected group' : null,

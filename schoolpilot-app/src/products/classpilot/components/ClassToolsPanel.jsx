@@ -192,8 +192,13 @@ export default function ClassToolsPanel({ storageKey, open, tab, onOpen, onClose
       <button ref={launcherRef} type="button" data-testid="teacher-fab" aria-expanded={visible} aria-label="Class tools" onClick={(event) => visible ? close() : onOpen(event.currentTarget)}
         className="rounded-l-full px-4 py-3 flex items-center gap-3 focus-visible:ring-2 focus-visible:ring-amber-400">
         <GraduationCap className="h-5 w-5" /><span className="text-sm font-semibold">Class tools</span>
-        <span className="text-xs" aria-label={`${helpCount} help requests`}>Help {helpCount}</span>
+
         <ClassTimerCountdown timer={timer} className="text-sm" />
+      </button>
+      <button type="button" data-testid="class-tools-help" aria-label={`Open Help, ${helpCount} requests`}
+        className="border-l border-white/20 px-3 py-3 text-xs focus-visible:ring-2 focus-visible:ring-amber-400"
+        onClick={event => onOpen(event.currentTarget, 'help')}>
+        <span aria-live="polite" aria-atomic="true">Help {helpCount}</span>
       </button>
       <button type="button" data-testid="class-tools-messages"
         aria-label={unreadConversationCount > 0 ? `${unreadConversationCount} unread conversations. Open next unread conversation` : 'Open Messages'}

@@ -201,12 +201,28 @@ export async function windowsTiles(scope:WindowsScope,input:NativeContext&{stude
     const allowed=await authorizeClasspilotNativeStudents({...staffRequest(scope,input),studentIds:input.studentIds},database);
     if(allowed.size!==input.studentIds.length)throw new ClasspilotWindowsError("WINDOWS_NOT_AUTHORIZED");
     const bindings=await listClasspilotWindowsBrowsers(scope.schoolId,input.studentIds,database);
+    // Read the authorized cohort once under the existing classroom locks. A
+    // per-student lookup here stalls concurrent batches behind the school lock.
+    const coverageByStudent=await readClasspilotWindowsCoverage(scope.schoolId,input.studentIds,database);
+    const byStudent = new Map<string, typeof bindings>();
+    for (const binding of bindings) {
+      const id = binding.browser.studentId;
+      if (!byStudent.has(id)) byStudent.set(id, []);
+      byStudent.get(id)!.push(binding);
+    }
+    const selectedByStudent = new Map<string, Map<string, number>>();
+    for (const target of input.selectedSources ?? []) {
+      if (!selectedByStudent.has(target.studentId)) selectedByStudent.set(target.studentId, new Map());
+      selectedByStudent.get(target.studentId)!.set(target.sourceRef, target.bindingRevision);
+    }
     const tiles=[];
-    for(const studentId of input.studentIds){const sources:Array<Record<string,unknown>>=[];const authority=await classpilotNativeCurrentAuthority(scope.schoolId,studentId,database);
-      for(const {browser,guard} of bindings.filter(row=>row.browser.studentId===studentId)){
+    for(const studentId of input.studentIds){
+      const sources:Array<Record<string,unknown>>=[];
+      const selected = selectedByStudent.get(studentId);
+      const authority = selected ? await classpilotNativeCurrentAuthority(scope.schoolId,studentId,database) : null;
+      for(const {browser,guard} of byStudent.get(studentId) ?? []){
         const source:Record<string,unknown>={sourceRef:browser.sourceRef,bindingRevision:browser.bindingRevision,browserFamily:browser.browserFamily,isLoggedIn:Date.now()-browser.lastSeenAt.getTime()<45_000,lastSeenAt:browser.lastSeenAt.toISOString(),extensionVersion:browser.extensionVersion,clientProtocolVersion:browser.clientProtocolVersion,acceptedCapabilities:currentWindowsCapabilities(browser),extensionCapabilities:browser.extensionCapabilities,expiresAt:guard.expiresAt.toISOString()};
-        const selected=input.selectedSources?.some(t=>t.studentId===studentId&&t.sourceRef===browser.sourceRef&&t.bindingRevision===browser.bindingRevision);
-        if(selected&&authority&&windowsSameContext(authority,input)){
+        if(selected?.get(browser.sourceRef)===browser.bindingRevision && authority && windowsSameContext(authority,input)){
           const tracking=await getHeartbeatTrackingSettingsForSchool(scope.schoolId,database,{lock:true,bypassCache:true});
           if(tracking&&resolveClasspilotMonitoringPolicy(tracking).policyMode==="full"){
             const visibilityExpiresAt=classpilotFullMonitoringDeadline(tracking,Date.now(),Math.min(guard.expiresAt.getTime(),authority.expiresAt,
@@ -223,7 +239,7 @@ export async function windowsTiles(scope:WindowsScope,input:NativeContext&{stude
         }
         sources.push(source);
       }
-      const coverage=(await readClasspilotWindowsCoverage(scope.schoolId,[studentId],database)).get(studentId);
+      const coverage=coverageByStudent.get(studentId);
       if(coverage?.state==="legacy"){
         tiles.push({studentId,browserSources:[],browserOwner:{transport:"legacy",realtimeBinding:classpilotPublicRealtimeBinding(coverage.studentSessionId)}});
         continue;

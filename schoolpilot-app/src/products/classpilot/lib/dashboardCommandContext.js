@@ -796,7 +796,7 @@ export function recipientSnapshotLabel({ selectedCount = 0, subgroupName = null,
 // so the footer names no group or class. Students ticked only for Student
 // Sign Out (`signOutOnlyCount`) come first: until they are cleared every new
 // action is refused, whatever else is ticked or lost.
-export function classToolsRecipientLabel({ selectedCount = 0, selectionLost = false, signOutOnlyCount = 0, subgroupSelected = false, subgroupMemberCount = 0, classCount = 0 } = {}) {
+export function classToolsRecipientLabel({ selectedCount = 0, selectionLost = false, searchChoiceRequired = false, signOutOnlyCount = 0, subgroupSelected = false, subgroupMemberCount = 0, classCount = 0 } = {}) {
   const count = (value) => {
     const number = Number(value);
     return Number.isSafeInteger(number) && number > 0 ? number : 0;
@@ -805,6 +805,7 @@ export function classToolsRecipientLabel({ selectedCount = 0, selectionLost = fa
   const selected = count(selectedCount);
   if (selected > 0) return `${selected} selected student${selected === 1 ? '' : 's'}`;
   if (selectionLost === true) return 'no one until you choose students again';
+  if (searchChoiceRequired) return 'no one until you choose recipients above the roster';
   if (subgroupSelected) return `${studentCountText(count(subgroupMemberCount))} in selected group`;
   const total = count(classCount);
   if (total === 0) return 'no students';
@@ -1215,6 +1216,18 @@ export function exactTabCloseCapability(tab) {
     };
   }
   return { enabled: true, reason: '' };
+}
+
+// A tab can be replaced at the same URL while the dialog is open. Never
+// transfer a selection to the replacement, even for the same student.
+export function staleTabSelections(tabs, selectedKeys) {
+  const stale = new Set(selectedKeys);
+  if (!stale.size) return stale;
+  for (const tab of tabs) {
+    const key = tabSelectionKey(tab);
+    if (stale.has(key) && exactTabCloseCapability(tab).enabled) stale.delete(key);
+  }
+  return stale;
 }
 
 export function flightPathApplyCapability(flightPath, { preciseResourcesEnabled = false } = {}) {

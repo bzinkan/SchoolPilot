@@ -6,7 +6,7 @@ import { endClasspilotWindowsGuard, classpilotNativeCurrentAuthority, getHeartbe
 import { resolveClasspilotMonitoringPolicy } from "./classpilotMonitoringPolicy.js";
 import { mutateScheduledStudentHand, createScheduledStudentMessage, publishScheduledClassroomEvent } from "./classpilotScheduledClassroomTools.js";
 import { mutateStudentHelp, submitQuestion, updateLessonProgress, scanToolSubmission } from "./classpilotClassTools.js";
-import { publishClassToolsChanged } from "./classpilotToolsEvents.js";
+import { publishClassToolsChanged, queuePollResultsChanged } from "./classpilotToolsEvents.js";
 import { getSchoolWebsitePolicy } from "./classpilotSchoolWebsitePolicy.js";
 import { broadcastToStaffSessionLocal } from "../realtime/ws-broadcast.js";
 import { publishWS } from "../realtime/ws-redis.js";
@@ -68,7 +68,18 @@ export async function windowsBrowserAction(token:string,input:{operation:string;
       });
       return {message,messageId:message.id,clientMessageId,sessionId:authority.teachingSessionId,supervisionContextId:authority.supervisionContextId,delivered:true,duplicate:!result.created,messages:[message]};
     }
-    if(input.operation==="poll-respond")return createClasspilotWindowsPollResponse(binding,z.object({pollId:z.string().min(1).max(200),selectedOption:z.number().int().optional(),textResponse:z.string().trim().max(500).optional()}).strip().parse(payload),database);
+    if (input.operation === "poll-respond") {
+      const result = await createClasspilotWindowsPollResponse(binding, z.object({
+        pollId: z.string().min(1).max(200), selectedOption: z.number().int().optional(),
+        textResponse: z.string().trim().max(500).optional(),
+      }).strip().parse(payload), database);
+      if (result.disposition === "created") {
+        afterCommit(async () => queuePollResultsChanged({
+          schoolId: browser.schoolId, authority: studentScope.authority, contextAuthorityRevision: authority.contextAuthorityRevision,
+        }));
+      }
+      return result;
+    }
     if(input.operation==="chat-acks"){
       const acks=z.array(z.object({ackId:z.string().min(1).max(128),messageId:z.string().min(1).max(128).optional(),chatMessageId:z.string().min(1).max(128).optional(),status:z.string().optional(),deliveryStatus:z.string().optional(),privateChatLifecycle:z.unknown().optional()}).strip()).min(1).max(50).parse(payload.acks);
       const receipts=[];for(const ack of acks){const status=ack.deliveryStatus??ack.status;const messageId=ack.messageId??ack.chatMessageId??"";const accepted=["delivered","seen"].includes(status??"")&&await acknowledgeClasspilotWindowsChat(browser,messageId,status as "delivered"|"seen",ack.privateChatLifecycle,database);receipts.push({ackId:ack.ackId,messageId,accepted,...(accepted?{}:{code:"WINDOWS_CHAT_STALE"})});}return {receipts};

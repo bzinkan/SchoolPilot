@@ -24,6 +24,7 @@ import {
   type ResolvedClasspilotCommandTarget,
 } from "../../services/classpilotCommandDispatcher.js";
 import { publicClasspilotCommand } from "../../services/classpilotCommandPublic.js";
+import { controlRetryEligible, controlRetryInput, parseControlRetryRequest, staleControlRetry } from "../../services/classpilotControlRetry.js";
 import { withToolsStaff } from "../../services/classpilotToolsAuthority.js";
 import { assertExactFocusTargetScope, type ClasspilotExactTabTarget } from "../../services/classpilotFocus.js";
 import { validateClasspilotCommandPayload } from "../../services/classpilotCommandValidation.js";
@@ -39,7 +40,7 @@ import { requireClasspilotFullMonitoring } from "../../services/classpilotMonito
 import { requireScheduledClassroomContext, parseClasspilotActivityAuthority, requireScheduledClassroomRequestRevision } from "../../services/classpilotActivityAuthority.js";
 import { resolveCoverageCommandTargets } from "./coverage.js";
 import { getScheduledClassroomTransientState } from "../../services/classpilotScheduledClassroomTools.js";
-import { and, desc, eq, gt, isNull, or } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNull, or } from "drizzle-orm";
 import { db } from "../../db.js";
 import { classpilotClassroomStates, classpilotCommands, classpilotCommandTargets } from "../../schema/classpilot.js";
 import { parseAutomaticFlightPathStopOption } from "../../services/classpilotAutomaticFlightPathCommand.js";
@@ -382,6 +383,57 @@ router.post("/commands", ...auth, async (req, res, next) => {
   }
 });
 
+router.post("/commands/:id/retry", ...auth, async (req, res, next) => {
+  res.setHeader("Cache-Control", "no-store");
+  try {
+    if (!requestHasAnySchoolRole(req, res, ["admin", "school_admin", "teacher"])) {
+      return res.status(403).json({ error: "Teacher or admin access required" });
+    }
+    const schoolId = res.locals.schoolId!;
+    const actorId = req.authUser!.id;
+    const body = parseControlRetryRequest(req.params.id, req.body);
+    if (!body) return res.status(400).json({ code: "COMMAND_RETRY_INVALID", error: "Choose exact failed students in one classroom." });
+    const authority = parseClasspilotActivityAuthority(body)!;
+    const contextAuthorityRevision = authority.supervisionContextId
+      ? requireScheduledClassroomRequestRevision(req.get("X-ClassPilot-Context-Authority-Revision")) : undefined;
+    const [source] = await db.select().from(classpilotCommands).where(and(
+      eq(classpilotCommands.id, String(req.params.id)), eq(classpilotCommands.schoolId, schoolId),
+      eq(classpilotCommands.teacherId, actorId),
+      authority.teachingSessionId ? eq(classpilotCommands.teachingSessionId, authority.teachingSessionId)
+        : eq(classpilotCommands.supervisionContextId, authority.supervisionContextId!),
+    )).limit(1);
+    if (!source) return res.status(404).json({ code: "COMMAND_RETRY_NOT_FOUND", error: "Command not found" });
+    const commandPayload = controlRetryInput(source);
+    if (!commandPayload || !source.expiresAt) throw staleControlRetry();
+    const originals = await db.select().from(classpilotCommandTargets).where(and(
+      eq(classpilotCommandTargets.commandId, source.id), eq(classpilotCommandTargets.schoolId, schoolId),
+      inArray(classpilotCommandTargets.studentId, body.targetStudentIds),
+    ));
+    const byStudent = new Map(originals.map(target => [target.studentId, target]));
+    if (byStudent.size !== body.targetStudentIds.length || originals.length !== byStudent.size
+      || originals.some(target => !controlRetryEligible(source, target))) throw staleControlRetry();
+
+    // Resolve the explicitly requested subset only. Never substitute a new
+    // binding, turn an unavailable student into a deferred write, or reuse
+    // the original class/subgroup selection.
+    const targets = await resolveTargets(req, res, { ...body, commandType: source.commandType, commandPayload });
+    if (targets.length !== byStudent.size || targets.some(target => {
+      const original = byStudent.get(target.studentId);
+      return !target.available || target.stateAuthorized === false || !original
+        || original.studentSessionId !== target.studentSessionId || original.deviceId !== target.deviceId;
+    })) throw staleControlRetry();
+    const result = await executeClasspilotCommand({
+      schoolId, actorId, ...authority, contextAuthorityRevision, targetScope: "students",
+      commandType: source.commandType, rawCommandPayload: commandPayload, targets,
+      persistClassroomState: true, controlRetry: { id: source.id, expiresAt: source.expiresAt },
+    });
+    return res.status(201).json({ ...result, command: publicClasspilotCommand(result.command) });
+  } catch (error: any) {
+    if (error?.status) return res.status(error.status).json({ error: error.message, code: error.code });
+    next(error);
+  }
+});
+
 router.get("/commands/recent", ...auth, async (req, res, next) => {
   try {
     if (("teachingSessionId" in req.query || "supervisionContextId" in req.query)
@@ -395,7 +447,7 @@ router.get("/commands/recent", ...auth, async (req, res, next) => {
       for (const row of rows) {
         const targets = await db.select().from(classpilotCommandTargets).where(and(eq(classpilotCommandTargets.schoolId, context.schoolId), eq(classpilotCommandTargets.commandId, row.id)));
         const command = { ...row, targets };
-        commands.push({ ...(publicClasspilotCommand(command) as Record<string, unknown>), summary: commandSummary(command), message: resultMessage(command.commandType, commandSummary(command)) });
+        commands.push({ ...(publicClasspilotCommand(command, req.authUser!.id) as Record<string, unknown>), summary: commandSummary(command), message: resultMessage(command.commandType, commandSummary(command)) });
       }
       return res.json({ commands });
     }
@@ -449,7 +501,7 @@ router.get("/commands/active-state", ...auth, async (req, res, next) => {
       const states = await db.select().from(classpilotClassroomStates).where(and(eq(classpilotClassroomStates.schoolId, context.schoolId),
         eq(classpilotClassroomStates.supervisionContextId, context.id), isNull(classpilotClassroomStates.clearedAt),
         or(isNull(classpilotClassroomStates.expiresAt), gt(classpilotClassroomStates.expiresAt, new Date()))));
-      return res.json({ states: states.map(publicClasspilotCommand), transient: await getScheduledClassroomTransientState(context) });
+      return res.json({ states: states.map(state => publicClasspilotCommand(state)), transient: await getScheduledClassroomTransientState(context) });
     }
     const teachingSessionId = String(req.query.teachingSessionId || "").trim();
     if (!teachingSessionId) return res.status(400).json({ error: "teachingSessionId query param required" });
@@ -462,7 +514,7 @@ router.get("/commands/active-state", ...auth, async (req, res, next) => {
       return res.status(404).json({ error: "Class session not found" });
     }
     const states = await getActiveClasspilotClassroomStates(res.locals.schoolId!, teachingSessionId);
-    return res.json({ states: states.map(publicClasspilotCommand) });
+    return res.json({ states: states.map(state => publicClasspilotCommand(state)) });
   } catch (err) {
     next(err);
   }
