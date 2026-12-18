@@ -441,7 +441,7 @@ export function deriveUnavailablePreview(monitoringDisplay) {
       };
     case 'signing_in':
       return {
-        reason: 'Updating preview',
+        reason: 'Preview pending',
         showLastObservation: true,
         warning: false,
       };

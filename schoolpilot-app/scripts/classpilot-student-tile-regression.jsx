@@ -258,12 +258,14 @@ const ACTIVE_STALE_STUDENT = Object.freeze({
   ...ONLINE_STUDENT,
   studentId: 'active-stale-student',
   studentName: 'Active Stale Student',
+  screenshotHealth: { alarmActive: true },
 });
 
 const ACTIVE_FRESH_STUDENT = Object.freeze({
   ...ONLINE_STUDENT,
   studentId: 'active-fresh-student',
   studentName: 'Active Fresh Student',
+  screenshotHealth: { alarmActive: true },
 });
 
 const BACKGROUND_STALE_STUDENT = Object.freeze({

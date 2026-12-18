@@ -162,13 +162,13 @@ try {
     .includes(await signedOutLockReason.getAttribute('id')), 'the unavailable reason remains available to assistive technology');
   assert.equal(await signedOutTile.getByText('Waiting for ClassPilot sign-in', { exact: true }).count(), 1,
     'a pending preview transition must not hide explicit sign-out truth');
-  assert.equal(await signedOutTile.getByText('Updating preview', { exact: true }).count(), 0);
+  assert.equal(await signedOutTile.getByText('Preview pending', { exact: true }).count(), 0);
   const pendingDiscoveryTile = page.getByTestId('card-student-discovery-pending-student');
-  assert.equal(await pendingDiscoveryTile.getByText('Updating preview', { exact: true }).count(), 0,
+  assert.equal(await pendingDiscoveryTile.getByText('Preview pending', { exact: true }).count(), 0,
     'browser discovery cannot claim that a student remains connected');
   assert.equal(await pendingDiscoveryTile.getByText('Checking browser sources', { exact: true }).count(), 1);
   const unknownTile = page.getByTestId('card-student-unknown-transition-student');
-  assert.equal(await unknownTile.getByText('Updating preview', { exact: true }).count(), 0);
+  assert.equal(await unknownTile.getByText('Preview pending', { exact: true }).count(), 0);
   assert.equal(await unknownTile.getByText('Monitoring updates unavailable', { exact: true }).count(), 1,
     'a transition marker cannot turn unknown monitoring into a connected state');
   assert.equal(
@@ -301,8 +301,8 @@ try {
   await page.getByTestId('screenshot-retained-signal-lost-retained-student').waitFor();
   await page.getByTestId('screenshot-monitoring-warning-signal-lost-retained-student').waitFor();
   assert.match(
-    await page.getByTestId('screenshot-updating-signal-lost-retained-student').textContent(),
-    /^Updating… · Captured /,
+    await page.getByTestId('screenshot-captured-signal-lost-retained-student').textContent(),
+    /^\d{1,2}:\d{2}:\d{2}\s[AP]M$/,
     'the exact 75-second state must be dimmed and visibly age-labeled',
   );
   assert.equal(
@@ -323,7 +323,7 @@ try {
   );
 
   const onlineTile = page.getByTestId('card-student-online-student');
-  assert.equal(await onlineTile.getByText('Updating preview', { exact: true }).count(), 1,
+  assert.equal(await onlineTile.getByText('Preview pending', { exact: true }).count(), 1,
     'a connected student retains the preview transition reassurance');
   assert.equal(
     await onlineTile.getByText('Online', { exact: true }).count(),
@@ -494,7 +494,7 @@ try {
   );
 
   const supervisedTile = page.getByTestId('card-student-supervised-student');
-  assert.equal(await supervisedTile.getByText('Updating preview', { exact: true }).count(), 0,
+  assert.equal(await supervisedTile.getByText('Preview pending', { exact: true }).count(), 0,
     'a preview transition cannot override delegated monitoring');
   await supervisedTile.getByText('In supervision: Ms. Rivera', { exact: true }).waitFor();
   await supervisedTile.getByText('Ms. Rivera is temporarily supervising this student.', { exact: true }).waitFor();
@@ -895,22 +895,35 @@ try {
 
   // ── The stale cue follows the cadence the wall is actually running.
   assert.match(
-    await page.getByTestId('screenshot-updating-active-stale-student').textContent(),
-    /^Updating… · Captured /,
-    'an observing wall must flag a 16-second-old capture as updating',
+    await page.getByTestId('screenshot-captured-active-stale-student').textContent(),
+    /^\d{1,2}:\d{2}:\d{2}\s[AP]M$/,
+    'a delayed frame must show its capture time without a progress message',
   );
-  await page.getByTestId('screenshot-retained-active-stale-student').waitFor();
+  const delayedPreview = page.getByTestId('screenshot-retained-active-stale-student');
+  await delayedPreview.waitFor();
+  assert.doesNotMatch(await delayedPreview.innerText(), /updating|uploading|preview delayed/i);
+  assert.equal(await delayedPreview.getByTestId('screenshot-health-active-stale-student').count(), 0,
+    'the ordinary delay must not add a second health badge');
+  assert.equal(await delayedPreview.evaluate(button => {
+    const note = document.getElementById(button.getAttribute('aria-describedby'));
+    const time = button.querySelector('[data-testid^="screenshot-captured-"]');
+    const bounds = button.getBoundingClientRect();
+    const label = time.getBoundingClientRect();
+    return note?.textContent === 'Last captured at ' + time.textContent
+      && label.width > 0 && label.top > bounds.top + bounds.height / 2
+      && label.bottom <= bounds.bottom && label.right <= bounds.right;
+  }), true, 'the timestamp must fit in the preview footer and describe the button for screen readers');
   await page.getByTestId('screenshot-active-fresh-student').waitFor();
   await page.getByTestId('screenshot-current-active-fresh-student').waitFor();
   assert.equal(
-    await page.getByTestId('screenshot-updating-active-fresh-student').count(),
+    await page.getByTestId('screenshot-captured-active-fresh-student').count(),
     0,
     'a capture inside the active-observation window stays current',
   );
   await page.getByTestId('screenshot-background-stale-student').waitFor();
   await page.getByTestId('screenshot-current-background-stale-student').waitFor();
   assert.equal(
-    await page.getByTestId('screenshot-updating-background-stale-student').count(),
+    await page.getByTestId('screenshot-captured-background-stale-student').count(),
     0,
     'without an observing wall the 75-second default still applies at 16 seconds',
   );
@@ -924,13 +937,13 @@ try {
   const paintedFrameSrc = await divergedImage.evaluate((image) => image.src);
   await page.getByTestId('swap-diverged-frame').click();
   assert.equal(
-    await page.getByTestId('screenshot-updating-diverged-frame-student').count(),
+    await page.getByTestId('screenshot-captured-diverged-frame-student').count(),
     0,
     'a 61-second-old painted frame is still inside its own fresh window',
   );
   await page.clock.runFor(20_000);
   await page.getByTestId('tick').click();
-  await page.getByTestId('screenshot-updating-diverged-frame-student').waitFor();
+  await page.getByTestId('screenshot-captured-diverged-frame-student').waitFor();
   assert.equal(
     await divergedImage.evaluate((image) => image.src),
     paintedFrameSrc,
@@ -951,7 +964,7 @@ try {
     return Boolean(image && image.src.includes('divergeframe'));
   });
   assert.equal(
-    await page.getByTestId('screenshot-updating-diverged-frame-student').count(),
+    await page.getByTestId('screenshot-captured-diverged-frame-student').count(),
     0,
     'the cue must clear as soon as the fresh replacement is the frame on screen',
   );
@@ -971,9 +984,9 @@ try {
     'a stale caller clock must not even open the preview surface for an expired frame',
   );
   assert.equal(
-    await page.getByTestId('screenshot-updating-stale-clock-student').count(),
+    await page.getByTestId('screenshot-captured-stale-clock-student').count(),
     0,
-    'no amber Updating… badge may describe pixels the tile is not allowed to show',
+    'no capture time may describe pixels the tile is not allowed to show',
   );
 
   // ── Retention is self-enforcing: the frame drops itself at its own bound with
@@ -981,8 +994,8 @@ try {
   await page.getByTestId('screenshot-retention-expiry-student').waitFor();
   await page.getByTestId('screenshot-retained-retention-expiry-student').waitFor();
   assert.match(
-    await page.getByTestId('screenshot-updating-retention-expiry-student').textContent(),
-    /^Updating… · Captured /,
+    await page.getByTestId('screenshot-captured-retention-expiry-student').textContent(),
+    /^\d{1,2}:\d{2}:\d{2}\s[AP]M$/,
     'a 90-second-old capture starts inside its reconnect window',
   );
   const rendersBeforeRetentionExpiry = await page.getByTestId('parent-renders').textContent();
@@ -994,9 +1007,9 @@ try {
     'the committed frame must expire itself at observedAt + 120s',
   );
   assert.equal(
-    await page.getByTestId('screenshot-updating-retention-expiry-student').count(),
+    await page.getByTestId('screenshot-captured-retention-expiry-student').count(),
     0,
-    'the amber Updating… badge must never outlive the pixels it timestamps',
+    'the capture time must never outlive the pixels it timestamps',
   );
   assert.equal(
     await page.getByTestId('screenshot-retained-retention-expiry-student').count(),
