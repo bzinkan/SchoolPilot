@@ -1,5 +1,7 @@
 import { Navigate, useLocation } from 'react-router-dom';
 import { lazy, Suspense } from 'react';
+import '../dashboard.css';
+import { useNative } from '../../../contexts/NativeContext';
 import { usePassPilotAuth } from '../../../hooks/usePassPilotAuth';
 import SchoolDayClosureNotice from '../../../shared/components/SchoolDayClosureNotice';
 import AppShell from '../components/AppShell';
@@ -16,6 +18,7 @@ const IndicatorSetup = lazy(() => import('./IndicatorSetup'));
 export default function Dashboard() {
   const { isLoading, user, isAdmin, isSchoolwideManager, isTeacher } = usePassPilotAuth();
   const location = useLocation();
+  const { isNative } = useNative();
 
   if (isLoading) {
     return (
@@ -55,10 +58,15 @@ export default function Dashboard() {
     return <Navigate to="/passpilot/my-class" replace />;
   }
 
+  // Radix renders menus and dialogs outside the dashboard. Give those surfaces
+  // the same palette without changing the other tabs, kiosks or native app.
+  const dashboardClass = !isNative && (currentTab === 'myclass' || currentTab === 'passes')
+    ? 'school-day pp-dashboard' : '';
+
   const renderTabContent = () => {
     switch (currentTab) {
-      case 'passes': return <PassesTab user={user} />;
-      case 'myclass': return <MyClassTab user={user} />;
+      case 'passes': return <PassesTab user={user} overlayClass={dashboardClass} />;
+      case 'myclass': return <MyClassTab user={user} overlayClass={dashboardClass} />;
       case 'roster': return <RosterTab user={user} />;
       case 'reports': return <ReportsTab user={user} />;
       case 'setup': return <SetupView />;
@@ -66,12 +74,12 @@ export default function Dashboard() {
       case 'settings': return isTeacher || isAdmin ? <KioskScheduleSettings /> : <Navigate to="/passpilot/my-class" replace />;
       case 'appointments': return <Suspense fallback={<p role="status" className="p-4">Loading appointments…</p>}><Appointments /></Suspense>;
       case 'indicators': return <Suspense fallback={<p role="status" className="p-4">Loading light setup…</p>}><IndicatorSetup key={`${user?.schoolId}:${user?.id}`} user={user} /></Suspense>;
-      default: return <PassesTab user={user} />;
+      default: return <PassesTab user={user} overlayClass={dashboardClass} />;
     }
   };
 
   return (
-    <AppShell currentTab={currentTab}>
+    <AppShell currentTab={currentTab} dashboardClass={dashboardClass}>
       <SchoolDayClosureNotice product="passpilot" />
       {renderTabContent()}
     </AppShell>

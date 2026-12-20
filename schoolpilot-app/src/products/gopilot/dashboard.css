@@ -1,0 +1,209 @@
+/* The two web dismissal views share colors. Kiosks and native clients keep
+   their original palettes, even when a dashboard bundle is already loaded. */
+.gp-dashboard {
+  --gp-art: url('/school-day/gopilot-day.svg');
+  --gp-sub: #38556d;
+  --gp-mute: #4c657a;
+  --gp-soft: #e9f1f4;
+  --gp-line: #cfdee6;
+  --gp-divider: #dce7ec;
+  --gp-edge: #b6cdd9;
+  --gp-skyline: #c7dfe7;
+  --gp-nav: #173650;
+  --gp-nav-text: white;
+  --gp-focus: #6e61a7;
+  --gp-purple: #5d509a;
+  --gp-purple-wash: #f0edfa;
+  --gp-purple-dot: #e5dff8;
+  --gp-purple-edge: #c5bbee;
+  --gp-blue: #255a86;
+  --gp-blue-wash: #eff7fc;
+  --gp-blue-dot: #dcebfa;
+  --gp-blue-edge: #b9d6ea;
+  --gp-red: #a4362b;
+  --gp-red-wash: #fff7f3;
+  --gp-red-dot: #ffe1d9;
+  --gp-red-edge: #efbdad;
+  --gp-red-rail: #d96a55;
+  --gp-green: #11614a;
+  --gp-green-wash: #f0faf5;
+  --gp-green-dot: #d8f1e5;
+  --gp-green-edge: #b5decf;
+  --gp-green-rail: #339777;
+  --gp-amber: #86500a;
+  --gp-amber-wash: #fffbef;
+  --gp-amber-dot: #ffedbd;
+  --gp-amber-edge: #ebd296;
+  --gp-amber-rail: #edb331;
+  --gp-complete: #167353;
+  --gp-complete-text: white;
+  --gp-stop: #ad3a30;
+  color: var(--school-ink);
+  background: var(--school-paper);
+}
+.dark .gp-dashboard {
+  --gp-art: url('/school-day/gopilot-night.svg');
+  --gp-sub: #d3e2eb;
+  --gp-mute: #b7cddb;
+  --gp-soft: #263e54;
+  --gp-line: #385269;
+  --gp-divider: #31495c;
+  --gp-edge: #4e6d82;
+  --gp-skyline: #364e64;
+  --gp-nav: #b7dff0;
+  --gp-nav-text: #132d42;
+  --gp-focus: #c5b1f3;
+  --gp-purple: #c8baf5;
+  --gp-purple-wash: #312f51;
+  --gp-purple-dot: #48416c;
+  --gp-purple-edge: #6c6294;
+  --gp-blue: #acd7f8;
+  --gp-blue-wash: #203b51;
+  --gp-blue-dot: #2c506d;
+  --gp-blue-edge: #4c7895;
+  --gp-red: #ffb3a4;
+  --gp-red-wash: #342930;
+  --gp-red-dot: #58343a;
+  --gp-red-edge: #80494d;
+  --gp-red-rail: #e18372;
+  --gp-green: #98e4c8;
+  --gp-green-wash: #163337;
+  --gp-green-dot: #244f48;
+  --gp-green-edge: #3e7068;
+  --gp-green-rail: #47ad90;
+  --gp-amber: #fada92;
+  --gp-amber-wash: #352f27;
+  --gp-amber-dot: #544029;
+  --gp-amber-edge: #80683b;
+  --gp-amber-rail: #efbd61;
+  --gp-complete: #94dfc4;
+  --gp-complete-text: #0a322a;
+  --gp-stop: #ac3936;
+}
+
+/* Cover both sets of existing utility colors, including TeacherView's
+   light-only controls. The queue status stays the source of every tint. */
+.gp-dashboard .bg-white { background-color: var(--school-card); }
+.gp-dashboard :is(.border, .border-b, .border-t, .border-l, .border-r, .border-2) { border-color: var(--gp-line); }
+.gp-dashboard .divide-y > *, .gp-dashboard .border-gray-100 { border-color: var(--gp-divider); }
+.gp-dashboard .bg-gray-50 { background-color: color-mix(in srgb, var(--gp-soft) 60%, var(--school-card)); }
+.gp-dashboard :is(.bg-gray-100, .bg-gray-200, .bg-slate-100) { background-color: var(--gp-soft); }
+.gp-dashboard :is(.text-gray-900, .text-gray-800) { color: var(--school-ink); }
+.gp-dashboard :is(.text-gray-700, .text-gray-600) { color: var(--gp-sub); }
+.gp-dashboard :is(.text-gray-400, .text-gray-500, .text-slate-500, .text-slate-400) { color: var(--gp-mute); }
+.gp-dashboard .shadow-sm { box-shadow: 0 2px 5px #12344906; }
+
+.gp-dashboard :is(.text-red-500, .text-red-600, .text-red-700, .text-red-800, .text-red-900) { color: var(--gp-red); }
+.gp-dashboard :is(.bg-red-50) { background-color: var(--gp-red-wash); }
+.gp-dashboard :is(.bg-red-100) { background-color: var(--gp-red-dot); }
+.gp-dashboard :is(.border-red-100, .border-red-200, .border-red-300, .divide-red-100 > *) { border-color: var(--gp-red-edge); }
+
+.gp-dashboard :is(.text-green-500, .text-green-600, .text-green-700, .text-green-800, .text-green-900) { color: var(--gp-green); }
+.gp-dashboard :is(.bg-green-50) { background-color: var(--gp-green-wash); }
+.gp-dashboard :is(.bg-green-100) { background-color: var(--gp-green-dot); }
+.gp-dashboard :is(.border-green-100, .border-green-200, .border-green-300, .divide-green-100 > *) { border-color: var(--gp-green-edge); }
+
+.gp-dashboard :is(.text-amber-500, .text-amber-600, .text-amber-700, .text-amber-800, .text-amber-900, .text-orange-500, .text-orange-600, .text-orange-700, .text-orange-800, .text-orange-900, .text-yellow-500, .text-yellow-600, .text-yellow-700, .text-yellow-800, .text-yellow-900) { color: var(--gp-amber); }
+.gp-dashboard :is(.bg-amber-50, .bg-orange-50, .bg-yellow-50) { background-color: var(--gp-amber-wash); }
+.gp-dashboard :is(.bg-amber-100, .bg-orange-100, .bg-yellow-100) { background-color: var(--gp-amber-dot); }
+.gp-dashboard :is(.border-amber-100, .border-amber-200, .border-amber-300, .border-orange-100, .border-orange-200, .border-orange-300, .border-yellow-100, .border-yellow-200, .border-yellow-300, .divide-amber-100 > *, .divide-orange-100 > *, .divide-yellow-100 > *) { border-color: var(--gp-amber-edge); }
+
+.gp-dashboard :is(.text-purple-500, .text-purple-600, .text-purple-700, .text-purple-800, .text-purple-900, .text-indigo-500, .text-indigo-600, .text-indigo-700, .text-indigo-800, .text-indigo-900) { color: var(--gp-purple); }
+.gp-dashboard :is(.bg-purple-50, .bg-indigo-50) { background-color: var(--gp-purple-wash); }
+.gp-dashboard :is(.bg-purple-100, .bg-indigo-100) { background-color: var(--gp-purple-dot); }
+.gp-dashboard :is(.border-purple-100, .border-purple-200, .border-purple-300, .border-indigo-100, .border-indigo-200, .border-indigo-300, .divide-purple-100 > *, .divide-indigo-100 > *) { border-color: var(--gp-purple-edge); }
+
+.gp-dashboard :is(.text-blue-500, .text-blue-600, .text-blue-700, .text-blue-800, .text-blue-900) { color: var(--gp-blue); }
+.gp-dashboard :is(.bg-blue-50) { background-color: var(--gp-blue-wash); }
+.gp-dashboard :is(.bg-blue-100) { background-color: var(--gp-blue-dot); }
+.gp-dashboard :is(.border-blue-100, .border-blue-200, .border-blue-300, .divide-blue-100 > *) { border-color: var(--gp-blue-edge); }
+
+.gp-dashboard .gp-queue-item.bg-red-50 { box-shadow: inset 3px 0 var(--gp-red-rail); }
+.gp-dashboard .gp-queue-item.bg-green-50 { box-shadow: inset 3px 0 var(--gp-green-rail); }
+.gp-dashboard .gp-queue-item.bg-yellow-50 { box-shadow: inset 3px 0 var(--gp-amber-rail); }
+.gp-dashboard main .bg-indigo-50 .font-bold { color: var(--gp-purple); }
+.gp-dashboard main .border-l-4 { border-left-color: var(--gp-purple); }
+.gp-dashboard :is(main h2, main h3, aside h2, [role="dialog"] h2) {
+  font-family: var(--school-book);
+  letter-spacing: -.042em;
+  font-weight: 700;
+}
+.gp-dashboard :is(input:not([type="checkbox"]), select) {
+  background-color: var(--school-card);
+  color: var(--school-ink);
+  border-color: var(--gp-edge);
+  caret-color: var(--school-ink);
+}
+.gp-dashboard input::placeholder { color: var(--gp-mute); opacity: 1; }
+.gp-dashboard :is(input, select, button):focus-visible { outline: 2px solid var(--gp-focus); outline-offset: 1px; }
+.gp-dashboard input[type="checkbox"] { accent-color: var(--gp-purple); }
+.gp-dashboard button.bg-white { color: var(--school-ink); border-color: var(--gp-edge); }
+.gp-dashboard button.bg-white:hover, .gp-dashboard .hover\:bg-gray-50:hover { background-color: var(--gp-soft); }
+.gp-dashboard button.bg-indigo-600, .gp-dashboard button.bg-white:is(.text-indigo-600, .text-green-600) {
+  background-color: var(--gp-nav);
+  color: var(--gp-nav-text);
+}
+.gp-dashboard button.bg-white:is(.text-indigo-600, .text-green-600) > span { background: var(--school-card); }
+.gp-dashboard button.bg-green-600 { background: var(--gp-complete); color: var(--gp-complete-text); }
+.gp-dashboard button.bg-red-600 { background: var(--gp-stop); color: white; }
+.gp-dashboard button:enabled:is(.bg-green-600, .bg-red-600, .bg-indigo-600):hover { filter: brightness(1.1); }
+.gp-dashboard button:disabled { cursor: not-allowed; }
+.gp-dashboard button:disabled:is(.bg-green-600, .bg-red-600, .bg-indigo-600) { color: var(--gp-mute); background: var(--gp-soft); }
+.gp-dashboard button.ring-2 { --tw-ring-color: var(--gp-focus); }
+.gp-dashboard .ring-indigo-300 { --tw-ring-color: var(--gp-purple-edge); }
+.gp-dashboard label.border-green-500 { border-color: var(--gp-green-rail); }
+.gp-dashboard .gp-arrival-header { background-color: var(--school-sky); }
+
+/* The illustration spans the existing sticky header and stats bar without
+   adding a containing block or hit area. Show it on the stats bar alone when
+   the header has additional alert rows or there is less horizontal space. */
+.gp-dashboard > header.bg-white, .gp-dashboard .gp-stats {
+  background-color: var(--school-sky);
+  border-color: var(--gp-skyline);
+}
+.gp-dashboard > header.bg-white { box-shadow: inset 0 2px var(--school-amber); }
+.gp-dashboard > header h1 {
+  font: 700 20px/24px var(--school-book);
+  color: var(--school-ink);
+  letter-spacing: -.06em;
+}
+.gp-dashboard > header button.bg-yellow-400 { background: var(--school-amber); color: #172f49; }
+.gp-dashboard > header button.bg-blue-600 { background: #21578a; color: white; }
+.gp-dashboard > header .bg-indigo-600 { background: #625196; color: white; }
+.gp-dashboard > header button.border { color: var(--gp-sub); border-color: var(--gp-edge); background: var(--school-card); }
+.gp-dashboard > header button.border:hover { background: var(--gp-soft); }
+.gp-dashboard .gp-stats p.font-bold {
+  font-family: var(--school-book);
+  letter-spacing: -.06em;
+}
+@media (min-width: 640px) {
+  .gp-dashboard .gp-stats { background: var(--school-sky) var(--gp-art) 88% center / 247px auto no-repeat; }
+  .gp-dashboard .gp-stats p.font-bold { font-size: 22px; line-height: 32px; }
+}
+@media (min-width: 1120px) {
+  .gp-dashboard {
+    --gp-art-width: clamp(218px, 100vw - 953px, 440px);
+    --gp-art-height: calc(var(--gp-art-width) * 173 / 590);
+  }
+  .gp-dashboard .gp-staff-header:not(:has(> .border-t)) {
+    background: var(--school-sky) var(--gp-art) 52% calc(100% + var(--gp-art-height) / 2) / var(--gp-art-width) auto no-repeat border-box;
+    border-bottom-color: transparent;
+  }
+  .gp-dashboard .gp-staff-header:not(:has(> .border-t)) + .gp-stats {
+    background-size: var(--gp-art-width) auto;
+    background-position: 52% calc(var(--gp-art-height) / -2);
+  }
+}
+
+/* The teacher view has no stats strip. Keep the drawing below announcements
+   and cover it with the panel as the list of announcements grows. */
+.gp-dashboard aside > .border-b { background: var(--school-sky); }
+.gp-dashboard .gp-announcements > div:not(.border-b) { background-color: var(--school-card); }
+@media (min-height: 731px) {
+  .gp-dashboard .gp-announcements {
+    background-image: var(--gp-art);
+    background-position: center bottom 14%;
+    background-size: 98% auto;
+    background-repeat: no-repeat;
+  }
+}

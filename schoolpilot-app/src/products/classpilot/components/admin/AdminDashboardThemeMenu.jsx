@@ -6,7 +6,7 @@ import DashboardThemeMenu from '../DashboardThemeMenu';
 // admin pages keep their light/dark look, so nothing about the Admin Panel
 // changes when a theme is chosen (docs/CLASSPILOT_DASHBOARD_THEMES.md §4.10).
 export default function AdminDashboardThemeMenu({ schoolId, viewerId, timeZone }) {
-  const theme = useDashboardTheme({ schoolId, viewerId, timeZone, enabled: Boolean(schoolId && viewerId), apply: false });
+  const theme = useDashboardTheme({ schoolId, viewerId, timeZone, enabled: Boolean(schoolId && viewerId) });
   if (!theme.themesEnabled || !theme.preferences) return null;
   return <DashboardThemeMenu theme={theme} schoolId={schoolId} viewerId={viewerId} />;
 }

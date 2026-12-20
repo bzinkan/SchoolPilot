@@ -72,6 +72,7 @@ import DashboardThemeNotice from '../components/DashboardThemeNotice';
 import { DashboardThemeContext } from '../contexts/DashboardThemeContext';
 import { useDashboardTheme } from '../hooks/useDashboardTheme';
 import '../dashboardThemes.css';
+import '../console.css';
 import ClassPilotSidebar from '../components/ClassPilotSidebar';
 import { useAbsentStudents } from '../../../hooks/useAbsentStudents';
 import {
@@ -7180,7 +7181,7 @@ ${claimedScreenshotTileRequests.map(request => request.queryKey[1]).join(',')}`;
 
   return (
     <DashboardThemeContext.Provider value={dashboardTheme.active}>
-    <div className="min-h-screen" data-theme={dashboardTheme.active?.id} data-theme-ornament={dashboardTheme.active?.ornament} data-theme-clearance={dashboardTheme.active?.clearance}
+    <div className="min-h-screen school-day classpilot-console" data-theme={dashboardTheme.active?.id} data-theme-ornament={dashboardTheme.active?.ornament} data-theme-clearance={dashboardTheme.active?.clearance}
       data-image-fit={dashboardTheme.active?.fit}
       style={dashboardTheme.active ? { '--page-image': `url("${dashboardTheme.active.artwork}")` } : undefined}>
       <DashboardThemeNotice theme={dashboardTheme} schoolId={activeSchoolId} viewerId={currentUser?.id} />

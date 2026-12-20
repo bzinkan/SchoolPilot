@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import ProductAboutPreview from './ProductAboutPreview';
 
 export default function ClassPilotLanding() {
   const [loaded, setLoaded] = useState(false);
@@ -17,15 +18,6 @@ export default function ClassPilotLanding() {
       window.removeEventListener('mousemove', handleMouse);
     };
   }, []);
-
-  const students = [
-    { name: 'Student 1', initials: 'AJ', status: 'on-task', site: 'Google Docs', color: '#22c55e' },
-    { name: 'Student 2', initials: 'BK', status: 'on-task', site: 'Khan Academy', color: '#22c55e' },
-    { name: 'Student 3', initials: 'CM', status: 'warning', site: 'YouTube', color: '#eab308' },
-    { name: 'Student 4', initials: 'DN', status: 'on-task', site: 'Google Slides', color: '#22c55e' },
-    { name: 'Student 5', initials: 'EP', status: 'on-task', site: 'Desmos', color: '#22c55e' },
-    { name: 'Student 6', initials: 'FQ', status: 'off-task', site: 'Reddit', color: '#ef4444' },
-  ];
 
   const features = [
     {
@@ -82,12 +74,11 @@ export default function ClassPilotLanding() {
     <div className="cp-about-page" style={{
       minHeight: '100vh',
       background: '#0f172a',
-      fontFamily: "'Inter', -apple-system, sans-serif",
+      fontFamily: "'Segoe UI', system-ui, sans-serif",
       color: '#f1f5f9',
       overflow: 'hidden',
     }}>
       <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Instrument+Serif:ital@0;1&display=swap');
 
         .cp-about-page, .cp-about-page * { box-sizing: border-box; }
         .cp-about-page .cp-hero-grid > div,
@@ -96,13 +87,6 @@ export default function ClassPilotLanding() {
           min-width: 0;
           max-width: 100%;
         }
-        .cp-about-page .cp-preview-header,
-        .cp-about-page .cp-preview-title,
-        .cp-about-page .cp-student-meta {
-          flex-wrap: wrap;
-        }
-        .cp-about-page .cp-student-meta { min-width: 0; }
-        .cp-about-page .cp-student-meta span { overflow-wrap: anywhere; }
         .cp-about-page .cp-feature-button {
           display: flex;
           align-items: center;
@@ -137,16 +121,6 @@ export default function ClassPilotLanding() {
         @keyframes fadeIn {
           from { opacity: 0; }
           to { opacity: 1; }
-        }
-
-        @keyframes float {
-          0%, 100% { transform: translateY(0) rotate(0deg); }
-          50% { transform: translateY(-8px) rotate(1deg); }
-        }
-
-        @keyframes pulse-ring {
-          0% { transform: scale(1); opacity: 1; }
-          100% { transform: scale(1.5); opacity: 0; }
         }
 
         .cp-about-page .loaded .fade-1 { animation: fadeUp 1s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
@@ -209,15 +183,8 @@ export default function ClassPilotLanding() {
           transform: translateX(8px);
         }
 
-        .cp-student-card {
-          transition: all 0.2s;
-        }
-        .cp-student-card:hover {
-          transform: scale(1.03);
-        }
-
         .cp-serif {
-          font-family: 'Instrument Serif', Georgia, serif;
+          font-family: Georgia, 'Times New Roman', serif;
         }
 
         .cp-step-card {
@@ -258,26 +225,6 @@ export default function ClassPilotLanding() {
           .cp-about-page h2 { font-size: 38px !important; }
           .cp-about-page .cp-hero-grid .fade-1 { max-width: 100%; line-height: 1.6; }
           .cp-about-page .cp-hero-grid .fade-3 { font-size: 16px !important; }
-          .cp-about-page .cp-hero-preview {
-            display: grid;
-            gap: 14px;
-            perspective: none !important;
-          }
-          .cp-about-page .cp-preview-dashboard { animation: none !important; transform: none !important; }
-          .cp-about-page .cp-preview-header { padding: 16px !important; gap: 10px; }
-          .cp-about-page .cp-preview-title { gap: 8px !important; }
-          .cp-about-page .cp-preview-title span { font-size: 12px !important; }
-          .cp-about-page .cp-students-grid,
-          .cp-about-page .cp-feature-students-grid {
-            grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-          }
-          .cp-about-page .cp-students-grid { padding: 16px !important; gap: 10px !important; }
-          .cp-about-page .cp-hero-alert,
-          .cp-about-page .cp-hero-badge {
-            position: static !important;
-            animation: none !important;
-          }
-          .cp-about-page .cp-hero-badge { justify-self: start; }
           .cp-about-page .cp-feature-visual { padding: 20px !important; }
           .cp-about-page .cp-feature-card { padding: 18px !important; }
           .cp-about-page .cp-feature-button { gap: 12px; }
@@ -290,17 +237,12 @@ export default function ClassPilotLanding() {
           .cp-about-page .cp-hero-title,
           .cp-about-page h2,
           .cp-about-page p { overflow-wrap: break-word; }
-          .cp-about-page .cp-student-card { min-width: 0; }
-          .cp-about-page .cp-preview-header > div { min-width: 0; }
-          .cp-about-page .cp-preview-header > div:last-child { font-size: 12px !important; }
           .cp-about-page .cp-hero-grid .cp-btn-primary,
           .cp-about-page .cp-hero-grid .cp-btn-secondary { max-width: 100%; }
           .cp-about-page .cp-feature-visual p { overflow-wrap: anywhere; }
           .cp-about-page .cp-feature-button > span:first-child { display: flex; }
           .cp-about-page .cp-features-grid > div { width: 100%; }
-          .cp-about-page .cp-feature-students-grid > div { min-width: 0; }
           .cp-about-page .cp-feature-visual svg { flex-shrink: 0; }
-          .cp-about-page .cp-hero-alert > div:last-child { min-width: 0; }
           .cp-about-page .cp-hero-grid > div { width: 100%; }
           .cp-about-page .cp-features-grid {
             grid-template-columns: minmax(0, 1fr) !important;
@@ -452,178 +394,8 @@ export default function ClassPilotLanding() {
         </div>
 
         {/* Right: Product Preview */}
-        <div className="fade-5 cp-hero-preview" style={{
-          position: 'relative',
-          perspective: '1000px',
-        }}>
-          {/* Main dashboard card */}
-          <div className="cp-preview-dashboard" style={{
-            background: '#1e293b',
-            borderRadius: '24px',
-            boxShadow: '0 0 0 1px rgba(255,255,255,0.05), 0 40px 80px rgba(0,0,0,0.4)',
-            overflow: 'hidden',
-            transform: 'rotateY(-5deg) rotateX(2deg)',
-            animation: 'float 6s ease-in-out infinite',
-          }}>
-            {/* Dashboard header */}
-            <div className="cp-preview-header" style={{
-              padding: '20px 24px',
-              borderBottom: '1px solid #334155',
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-            }}>
-              <div className="cp-preview-title" style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                <div style={{
-                  width: '10px',
-                  height: '10px',
-                  background: '#22c55e',
-                  borderRadius: '50%',
-                  position: 'relative',
-                }}>
-                  <div style={{
-                    position: 'absolute',
-                    inset: '-4px',
-                    border: '2px solid #22c55e',
-                    borderRadius: '50%',
-                    animation: 'pulse-ring 2s infinite',
-                  }} />
-                </div>
-                <span style={{ fontSize: '14px', fontWeight: 600, color: '#f1f5f9' }}>Sample · Period 3</span>
-                <span style={{ fontSize: '13px', color: '#64748b' }}>Algebra II</span>
-              </div>
-              <div style={{ fontSize: '13px', color: '#64748b' }}>Classroom preview</div>
-            </div>
-
-            {/* Student grid */}
-            <div className="cp-students-grid" style={{
-              padding: '20px',
-              display: 'grid',
-              gridTemplateColumns: 'repeat(3, 1fr)',
-              gap: '12px',
-            }}>
-              {students.map((student, i) => (
-                <div key={i} className="cp-student-card" style={{
-                  background: '#0f172a',
-                  borderRadius: '12px',
-                  padding: '12px',
-                  border: `1px solid ${student.status === 'off-task' ? 'rgba(239, 68, 68, 0.3)' : student.status === 'warning' ? 'rgba(234, 179, 8, 0.3)' : '#1e293b'}`,
-                }}>
-                  <div style={{
-                    aspectRatio: '16/10',
-                    background: student.status === 'off-task'
-                      ? 'linear-gradient(135deg, rgba(239, 68, 68, 0.1) 0%, rgba(239, 68, 68, 0.05) 100%)'
-                      : student.status === 'warning'
-                      ? '#ef4444'
-                      : 'linear-gradient(135deg, #334155 0%, #1e293b 100%)',
-                    borderRadius: '8px',
-                    marginBottom: '10px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    overflow: 'hidden',
-                    position: 'relative',
-                  }}>
-                    {student.status === 'off-task' && (
-                      <span style={{ fontSize: '10px', color: '#ef4444', fontWeight: 500 }}>Off-task</span>
-                    )}
-                    {student.status === 'warning' && (
-                      <div style={{
-                        width: '40px',
-                        height: '28px',
-                        background: 'white',
-                        borderRadius: '6px',
-                      }} />
-                    )}
-                    {student.status === 'on-task' && (
-                      <div style={{ padding: '8px', width: '100%' }}>
-                        <div style={{ height: '6px', background: '#475569', borderRadius: '3px', marginBottom: '4px', width: '70%' }} />
-                        <div style={{ height: '4px', background: '#334155', borderRadius: '2px', width: '90%' }} />
-                      </div>
-                    )}
-                  </div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <div className="cp-student-meta" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      <div style={{
-                        width: '24px',
-                        height: '24px',
-                        background: '#334155',
-                        borderRadius: '6px',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        fontSize: '10px',
-                        fontWeight: 600,
-                        color: '#94a3b8',
-                      }}>{student.initials}</div>
-                      <span style={{ fontSize: '12px', color: '#94a3b8' }}>{student.site}</span>
-                    </div>
-                    <div style={{
-                      width: '8px',
-                      height: '8px',
-                      borderRadius: '50%',
-                      background: student.color,
-                    }} />
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* Floating alert card */}
-          <div className="cp-hero-alert" style={{
-            position: 'absolute',
-            bottom: '40px',
-            left: '-60px',
-            background: '#1e293b',
-            borderRadius: '16px',
-            padding: '16px 20px',
-            boxShadow: '0 20px 60px rgba(0,0,0,0.4)',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '14px',
-            animation: 'float 5s ease-in-out infinite',
-            animationDelay: '-2s',
-            border: '1px solid rgba(239, 68, 68, 0.3)',
-          }}>
-            <div style={{
-              width: '40px',
-              height: '40px',
-              background: 'rgba(239, 68, 68, 0.1)',
-              borderRadius: '10px',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}>
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#ef4444" strokeWidth="2">
-                <circle cx="12" cy="12" r="10"/>
-                <line x1="12" y1="8" x2="12" y2="12"/>
-                <line x1="12" y1="16" x2="12.01" y2="16"/>
-              </svg>
-            </div>
-            <div>
-              <div style={{ fontSize: '14px', fontWeight: 600, color: '#f1f5f9' }}>Activity to review</div>
-              <div style={{ fontSize: '12px', color: '#64748b' }}>Student 6 · Reddit</div>
-            </div>
-          </div>
-
-          {/* Stats badge */}
-          <div className="cp-hero-badge" style={{
-            position: 'absolute',
-            top: '40px',
-            right: '-40px',
-            background: '#fbbf24',
-            color: '#0f172a',
-            borderRadius: '12px',
-            padding: '14px 20px',
-            boxShadow: '0 20px 60px rgba(251, 191, 36, 0.2)',
-            animation: 'float 4s ease-in-out infinite',
-            animationDelay: '-1s',
-          }}>
-            <div style={{ fontSize: '24px', fontWeight: 600 }}>Sample</div>
-            <div style={{ fontSize: '12px', opacity: 0.7 }}>classroom activity</div>
-          </div>
-          <p className="cp-sample-caption">Illustrative interface with sample data</p>
+        <div className="fade-5">
+          <ProductAboutPreview product="classpilot" />
         </div>
       </section>
 
@@ -711,84 +483,7 @@ export default function ClassPilotLanding() {
             padding: '40px',
             border: '1px solid #334155',
           }}>
-            {activeFeature === 0 && (
-              <div className="cp-feature-students-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '12px' }}>
-                {[
-                  { initials: 'AJ', status: 'on-task', site: 'Google Docs' },
-                  { initials: 'BK', status: 'on-task', site: 'Khan Academy' },
-                  { initials: 'CM', status: 'warning', site: 'YouTube' },
-                  { initials: 'DN', status: 'on-task', site: 'Desmos' },
-                  { initials: 'EP', status: 'off-task', site: 'Reddit' },
-                  { initials: 'FQ', status: 'on-task', site: 'Google Slides' },
-                  { initials: 'GR', status: 'on-task', site: 'Canva' },
-                  { initials: 'HS', status: 'on-task', site: 'Google Docs' },
-                  { initials: 'IT', status: 'on-task', site: 'Quizlet' },
-                ].map((student, i) => (
-                  <div key={i} style={{
-                    background: '#1e293b',
-                    borderRadius: '10px',
-                    padding: '10px',
-                    border: `1px solid ${student.status === 'off-task' ? 'rgba(239, 68, 68, 0.4)' : student.status === 'warning' ? 'rgba(234, 179, 8, 0.4)' : '#334155'}`,
-                  }}>
-                    <div style={{
-                      aspectRatio: '16/10',
-                      background: student.status === 'off-task'
-                        ? 'linear-gradient(135deg, rgba(239, 68, 68, 0.15) 0%, rgba(239, 68, 68, 0.05) 100%)'
-                        : student.status === 'warning'
-                        ? '#ef4444'
-                        : 'linear-gradient(135deg, #334155 0%, #1e293b 100%)',
-                      borderRadius: '6px',
-                      marginBottom: '8px',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      overflow: 'hidden',
-                    }}>
-                      {student.status === 'off-task' && (
-                        <span style={{ fontSize: '9px', color: '#ef4444', fontWeight: 600 }}>OFF-TASK</span>
-                      )}
-                      {student.status === 'warning' && (
-                        <div style={{
-                          width: '32px',
-                          height: '22px',
-                          background: 'white',
-                          borderRadius: '4px',
-                        }} />
-                      )}
-                      {student.status === 'on-task' && (
-                        <div style={{ padding: '6px', width: '100%' }}>
-                          <div style={{ height: '4px', background: '#475569', borderRadius: '2px', marginBottom: '3px', width: '65%' }} />
-                          <div style={{ height: '3px', background: '#334155', borderRadius: '2px', width: '85%' }} />
-                        </div>
-                      )}
-                    </div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <div className="cp-student-meta" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                        <div style={{
-                          width: '18px',
-                          height: '18px',
-                          background: '#334155',
-                          borderRadius: '4px',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          fontSize: '8px',
-                          fontWeight: 600,
-                          color: '#94a3b8',
-                        }}>{student.initials}</div>
-                        <span style={{ fontSize: '9px', color: '#64748b' }}>{student.site}</span>
-                      </div>
-                      <div style={{
-                        width: '6px',
-                        height: '6px',
-                        borderRadius: '50%',
-                        background: student.status === 'off-task' ? '#ef4444' : student.status === 'warning' ? '#eab308' : '#22c55e',
-                      }} />
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
+            {activeFeature === 0 && <ProductAboutPreview product="classpilot-roster" />}
             {activeFeature === 1 && (
               <div style={{ textAlign: 'center', padding: '60px 0' }}>
                 <div style={{
@@ -904,7 +599,7 @@ export default function ClassPilotLanding() {
                 </div>
               </div>
             )}
-            <p className="cp-sample-caption">Illustrative interface with sample data</p>
+            {activeFeature !== 0 && <p className="cp-sample-caption">Illustrative interface with sample data</p>}
           </div>
         </div>
       </section>

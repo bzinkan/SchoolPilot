@@ -558,7 +558,7 @@ function StudentTile({
   return (
     <Card
       data-testid={`card-student-${student.studentId}`}
-      className={`${getBorderStyle(displayStatus)} ${getShadowStyle(displayStatus)} ${getOpacity(displayStatus)} ${monitoringSuppressed ? 'bg-slate-50/80 dark:bg-slate-950/40' : screenshotInteractionAvailable ? 'hover-elevate cursor-pointer' : ''} transition-all duration-200 overflow-hidden`}
+      className={`student-tile ${getBorderStyle(displayStatus)} ${getShadowStyle(displayStatus)} ${getOpacity(displayStatus)} ${monitoringSuppressed ? 'bg-slate-50/80 dark:bg-slate-950/40' : screenshotInteractionAvailable ? 'hover-elevate cursor-pointer' : ''} transition-all duration-200 overflow-hidden`}
       onClick={screenshotInteractionAvailable
         ? (event) => {
             const target = event.target;
@@ -1222,7 +1222,7 @@ function StudentTile({
             19.3rem in Segoe UI and 20.2rem in Verdana-wide fonts (DejaVu Sans
             on Linux), so 21rem keeps them on one row; flex-wrap is only the
             fallback for a still wider font, so nothing is ever clipped. */}
-        <div className="@container flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-border/20" data-testid={`tile-footer-${student.studentId}`}>
+        <div className="tile-actions @container flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-border/20" data-testid={`tile-footer-${student.studentId}`}>
           {onOpenDetails && !monitoringSuppressed && (
             <Button
               variant="outline"

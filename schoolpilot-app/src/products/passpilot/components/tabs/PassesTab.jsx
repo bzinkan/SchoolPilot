@@ -36,7 +36,7 @@ function getOverdueLabel(pass, nowMs) {
   return duration === '<1 min' ? `Overdue ${duration}` : `Overdue by ${duration}`;
 }
 
-function PassesTab() {
+function PassesTab({ overlayClass = '' } = {}) {
   const { school, user, isSchoolwideManager } = usePassPilotAuth();
   const { toast } = useToast();
   const tz = school?.schoolTimezone ?? "America/New_York";
@@ -190,7 +190,7 @@ function PassesTab() {
   });
 
   return (
-    <div className="p-4">
+    <div className="p-4 pp-workspace">
       {returnLookup}
       <div className="mb-6">
         <h2 className="text-xl font-semibold text-foreground mb-2">Current Passes</h2>
@@ -220,7 +220,7 @@ function PassesTab() {
               <SelectTrigger className="w-32">
                 <SelectValue />
               </SelectTrigger>
-              <SelectContent>
+              <SelectContent className={overlayClass}>
                 <SelectItem value="all">All Types</SelectItem>
                 <SelectItem value="general">General</SelectItem>
                 <SelectItem value="nurse">Nurse</SelectItem>
@@ -235,7 +235,7 @@ function PassesTab() {
               <SelectTrigger className="w-32">
                 <SelectValue />
               </SelectTrigger>
-              <SelectContent>
+              <SelectContent className={overlayClass}>
                 <SelectItem value="all">All Classes</SelectItem>
                 {classes.map((item) => (
                   <SelectItem key={item.id} value={item.id}>
@@ -270,7 +270,8 @@ function PassesTab() {
             return (
               <Card
                 key={pass.id}
-                className={`shadow-sm ${overdue ? 'border-amber-300 bg-amber-50/60 dark:border-amber-700 dark:bg-amber-950/20' : ''}`}
+                data-overdue={overdue}
+                className={`pp-pass shadow-sm ${overdue ? 'border-amber-300 bg-amber-50/60 dark:border-amber-700 dark:bg-amber-950/20' : ''}`}
                 data-testid={`pass-card-${pass.id}`}
               >
                 <CardContent className="p-4">
@@ -290,7 +291,7 @@ function PassesTab() {
                           {overdueLabel ? (
                             <Badge
                               variant="outline"
-                              className="border-amber-300 bg-amber-100 text-amber-800 dark:border-amber-700 dark:bg-amber-900/50 dark:text-amber-200"
+                              className="pp-overdue border-amber-300 bg-amber-100 text-amber-800 dark:border-amber-700 dark:bg-amber-900/50 dark:text-amber-200"
                               data-testid={`pass-overdue-${pass.id}`}
                             >
                               {overdueLabel}
@@ -299,7 +300,7 @@ function PassesTab() {
                         </div>
                         <p className="text-sm text-muted-foreground">
                           {pass.activityKind === "testing" ? "Testing" : pass.activityKind === "coverage" ? "Coverage" : "Class"} <span data-testid={`student-grade-${pass.id}`}>{pass.className || pass.classNameSnapshot || pass.student?.grade || "Unknown"}</span> •
-                          Out for <span className="tabular-nums" data-testid={`pass-duration-${pass.id}`}>{formatLivePassDuration(pass.issuedAt, nowMs)}</span>
+                          Out for <span className="tabular-nums pp-duration" data-testid={`pass-duration-${pass.id}`}>{formatLivePassDuration(pass.issuedAt, nowMs)}</span>
                         </p>
                         <p className="text-xs text-muted-foreground">
                           Issued by: <span className="font-medium">{pass.teacher ? `${pass.teacher.firstName} ${pass.teacher.lastName}`.trim() + (pass.issuedVia === "kiosk" && pass.notes ? ` (${pass.notes} Kiosk)` : '') : (pass.issuedVia === "kiosk" ? (pass.notes ? `${pass.notes} Kiosk` : "Kiosk") : "Unknown")}</span>
@@ -331,12 +332,13 @@ function PassesTab() {
                                 variant="outline"
                                 size="sm"
                                 disabled={updatingPassId !== null}
+                                className="pp-cancel"
                                 data-testid={`button-cancel-pass-${pass.id}`}
                               >
                                 Cancel Pass
                               </Button>
                             </AlertDialogTrigger>
-                            <AlertDialogContent>
+                            <AlertDialogContent className={overlayClass}>
                               <AlertDialogHeader>
                                 <AlertDialogTitle>Cancel {studentName || 'this student'}&apos;s overdue pass?</AlertDialogTitle>
                                 <AlertDialogDescription>

@@ -20,7 +20,7 @@ export default function DashboardThemeCard({ schoolId, viewerId, active = true, 
     { signal, ...headers(schoolId) }), enabled: Boolean(active && schoolId && viewerId), retry: false });
   const data = query.data;
   return <Card data-testid="card-dashboard-theme"><CardHeader><CardTitle>Dashboard theme</CardTitle>
-    <CardDescription>Pick a look for your own ClassPilot dashboard. Student status colors never change, so alerts always look the same. A theme replaces light or dark mode while it is on.</CardDescription></CardHeader>
+    <CardDescription>Choose the artwork for your dashboard. Student status colors keep the same meaning in every theme.</CardDescription></CardHeader>
     <CardContent>{data
       ? (!data.dashboardThemesEnabled
         ? <p role="status" className="text-sm text-muted-foreground" data-testid="dashboard-theme-disabled">Dashboard themes are not turned on for your school yet.</p>
@@ -106,7 +106,7 @@ function ThemeEditor({ incoming, queryKey, schoolId, timeZone }) {
       <div role="radiogroup" aria-label="Preloaded themes" className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
         <ThemeOption id={null} label="Follow the school calendar" artwork={schoolToday?.artwork} hint={schoolToday ? `Today: ${schoolToday.label}` : 'No school theme today'} selected={preset === 'school' && !calendar} onChoose={() => choose('school')} />
         {readyDashboardThemePresets().map(option => <ThemeOption key={option.id} id={option.id} label={option.label} artwork={option.artwork} selected={preset === option.id} onChoose={choose} />)}
-        <ThemeOption id="none" label="Plain, no theme" hint="Light or dark mode, nothing else" selected={preset === 'none'} onChoose={choose} />
+        <ThemeOption id="none" label="Plain, no theme" hint="No seasonal artwork or custom background" selected={preset === 'none'} onChoose={choose} />
       </div>
     </fieldset>
     {(uploadsEnabled || assets.length > 0) && <fieldset disabled={busy}>

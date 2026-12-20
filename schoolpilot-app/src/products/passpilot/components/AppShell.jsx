@@ -48,7 +48,7 @@ const navItems = [
   { label: 'Kiosk schedule', icon: <Monitor className="h-5 w-5" />, id: 'settings', to: '/passpilot/settings', scheduleOnly: true },
 ];
 
-export default function AppShell({ children, currentTab }) {
+export default function AppShell({ children, currentTab, dashboardClass = '' }) {
   const { user, school, isAdmin, isSchoolwideManager, isTeacher, logout, refetchUser } = usePassPilotAuth();
   const { hasClassPilot, hasGoPilot } = useLicenses();
   const appointments = useAppointmentCapabilities(user, school);
@@ -141,7 +141,7 @@ export default function AppShell({ children, currentTab }) {
     : user?.email?.slice(0, 2).toUpperCase() ?? '?';
 
   return (
-    <div className="min-h-screen bg-background flex flex-col">
+    <div className={`min-h-screen bg-background flex flex-col ${dashboardClass}`}>
       {/* Top bar */}
       <header className="border-b bg-card px-4 py-3 flex items-center justify-between shrink-0">
         <div className="flex items-center gap-3">
@@ -177,7 +177,7 @@ export default function AppShell({ children, currentTab }) {
                 Kiosk Mode
               </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
+            <DropdownMenuContent align="end" className={dashboardClass}>
               <DropdownMenuItem onClick={handleKioskClick} data-testid="menu-open-kiosk">
                 <Monitor className="mr-2 h-4 w-4" />
                 Open Kiosk{kioskName ? ` (${kioskName})` : ''}
@@ -238,11 +238,11 @@ export default function AppShell({ children, currentTab }) {
               <Button variant="ghost" className="relative h-9 w-9 rounded-full">
                 <Avatar className="h-9 w-9">
                   <AvatarImage src={user?.profileImageUrl ?? undefined} />
-                  <AvatarFallback className="text-xs">{initials}</AvatarFallback>
+                  <AvatarFallback className="text-xs pp-account">{initials}</AvatarFallback>
                 </Avatar>
               </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
+            <DropdownMenuContent align="end" className={dashboardClass}>
               <div className="px-2 py-1.5">
                 <p className="text-sm font-medium">{user?.displayName ?? user?.email}</p>
                 <p className="text-xs text-muted-foreground">
@@ -301,7 +301,7 @@ export default function AppShell({ children, currentTab }) {
       />
 
       <Dialog open={isKioskNameDialogOpen} onOpenChange={setIsKioskNameDialogOpen}>
-        <DialogContent>
+        <DialogContent className={dashboardClass}>
           <DialogHeader>
             <DialogTitle>
               {pendingKioskAction === 'rename' ? 'Rename Kiosk' : 'Name your Kiosk'}

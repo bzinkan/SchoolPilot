@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { ThemeToggle } from '../../../components/ThemeToggle';
 import { useLicenses } from '../../../contexts/LicenseContext';
+import '../dashboard.css';
 import { useNative } from '../../../contexts/NativeContext';
 import { nextPickupZoneId } from '../utils/pickupZones';
 
@@ -140,6 +141,7 @@ export default function DismissalDashboard() {
   const navigate = useNavigate();
   const { hasClassPilot, hasPassPilot } = useLicenses();
   const { isNative } = useNative();
+  const dashboardClass = isNative ? '' : 'school-day gp-dashboard';
   const canManageSetup = currentRoles.some((role) => role === 'admin' || role === 'school_admin');
   const canManageArrivals = canManageSetup || currentRoles.includes('office_staff');
   const teacherOnly = currentRoles.includes('teacher') && !canManageArrivals;
@@ -871,16 +873,16 @@ export default function DismissalDashboard() {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-100">
+      <div className={`min-h-screen flex items-center justify-center bg-gray-100 ${dashboardClass}`}>
         <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-indigo-600"></div>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-gray-100 dark:bg-slate-950">
+    <div className={`min-h-screen bg-gray-100 dark:bg-slate-950 ${dashboardClass}`}>
       {/* Header */}
-      <header className="bg-white dark:bg-slate-900 border-b dark:border-slate-700 sticky top-0 z-50">
+      <header className="bg-white dark:bg-slate-900 border-b dark:border-slate-700 sticky top-0 z-50 gp-staff-header">
         <div className="px-3 sm:px-4 py-2 sm:py-3">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2 sm:gap-4">
@@ -981,7 +983,7 @@ export default function DismissalDashboard() {
       </header>
 
       {/* Stats Bar */}
-      <div className="bg-white dark:bg-slate-900 border-b dark:border-slate-700 px-3 sm:px-4 py-2 sm:py-3 overflow-x-auto">
+      <div className="bg-white dark:bg-slate-900 border-b dark:border-slate-700 px-3 sm:px-4 py-2 sm:py-3 overflow-x-auto gp-stats">
         <div className="flex items-center gap-4 sm:gap-6 min-w-max sm:min-w-0">
           <div className="text-center">
             <p className="text-lg sm:text-2xl font-bold text-green-600">{stats.dismissed}</p>
@@ -1793,7 +1795,7 @@ export default function DismissalDashboard() {
       {showStudentLookup && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4" role="presentation">
           <div role="dialog" aria-modal="true" aria-labelledby="arrival-search-title" className="bg-white dark:bg-slate-900 rounded-xl shadow-xl w-full max-w-lg max-h-[85vh] flex flex-col">
-            <div className="p-4 border-b flex items-center justify-between">
+            <div className="p-4 border-b flex items-center justify-between gp-arrival-header">
               <div>
                 <h2 id="arrival-search-title" className="text-lg font-semibold">Add arrivals by student or family</h2>
                 <p className="text-xs text-gray-500 dark:text-slate-400">Students without a car number can be added here.</p>
@@ -2024,7 +2026,7 @@ function QueueItem({ item, position, onCall, onPickup, authorizedPickups, custod
   const waitTime = getWaitTime();
 
   return (
-    <div className={`p-3 sm:p-4 ${item.status === 'called' ? 'bg-red-50 dark:bg-red-950/30' : item.status === 'waiting' ? 'bg-yellow-50 dark:bg-yellow-950/30' : item.status === 'released' ? 'bg-green-50 dark:bg-green-950/30' : 'hover:bg-gray-50 dark:hover:bg-slate-800'}`}>
+    <div className={`p-3 sm:p-4 gp-queue-item ${item.status === 'called' ? 'bg-red-50 dark:bg-red-950/30' : item.status === 'waiting' ? 'bg-yellow-50 dark:bg-yellow-950/30' : item.status === 'released' ? 'bg-green-50 dark:bg-green-950/30' : 'hover:bg-gray-50 dark:hover:bg-slate-800'}`}>
       <div className="flex items-start sm:items-center gap-3 sm:gap-4">
         <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-gray-100 dark:bg-slate-800 flex items-center justify-center text-xs sm:text-sm font-medium text-gray-500 dark:text-slate-400 flex-shrink-0">
           {position}

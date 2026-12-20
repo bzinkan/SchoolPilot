@@ -1,0 +1,21 @@
+/* Shared web dashboard palette. Each product opts in at its own page boundary. */
+.school-day {
+  --school-book: "Bookman Old Style", Georgia, serif;
+  --school-ink: #172f49;
+  --school-muted: #425e73;
+  --school-sky: #e8f5f8;
+  --school-paper: #fffef9;
+  --school-card: #fff;
+  --school-line: #c4d5de;
+  --school-amber: #ffca36;
+}
+
+.dark .school-day {
+  --school-ink: #edf3f6;
+  --school-muted: #b8cfdf;
+  --school-sky: #182f46;
+  --school-paper: #0f1e2d;
+  --school-card: #1c3042;
+  --school-line: #39566a;
+  --school-amber: #f9c351;
+}

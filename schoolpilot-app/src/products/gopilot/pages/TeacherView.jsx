@@ -10,6 +10,7 @@ import { useNavigate } from 'react-router-dom';
 import { useGoPilotAuth } from '../../../hooks/useGoPilotAuth';
 import SchoolDayClosureNotice from '../../../shared/components/SchoolDayClosureNotice';
 import { useLicenses } from '../../../contexts/LicenseContext';
+import '../dashboard.css';
 import { useNative } from '../../../contexts/NativeContext';
 import { useSocket } from '../../../contexts/SocketContext';
 import api from '../../../shared/utils/api';
@@ -132,6 +133,7 @@ export default function TeacherView() {
   const { currentSchool, user, logout } = useGoPilotAuth();
   const { hasClassPilot, hasPassPilot } = useLicenses();
   const { isNative } = useNative();
+  const dashboardClass = isNative ? '' : 'school-day gp-dashboard';
   const navigate = useNavigate();
   const socket = useSocket();
 
@@ -480,7 +482,7 @@ export default function TeacherView() {
   // Loading state
   if (loading) {
     return (
-      <div className="min-h-screen bg-gray-100 flex items-center justify-center">
+      <div className={`min-h-screen bg-gray-100 flex items-center justify-center ${dashboardClass}`}>
         <div className="text-center">
           <Loader2 className="w-10 h-10 text-indigo-600 animate-spin mx-auto mb-4" />
           <p className="text-gray-600 font-medium">Loading your classroom...</p>
@@ -494,7 +496,7 @@ export default function TeacherView() {
     const isNoGoPilotHomeroom = error === 'No GoPilot homeroom found for your account.';
     const canOpenClassPilot = isNoGoPilotHomeroom && hasClassPilot && !isNative;
     return (
-      <div className="min-h-screen bg-gray-100 flex items-center justify-center">
+      <div className={`min-h-screen bg-gray-100 flex items-center justify-center ${dashboardClass}`}>
         <Card className="max-w-md mx-auto">
           <div className="p-6 text-center">
             <SchoolDayClosureNotice product="gopilot" />
@@ -528,7 +530,7 @@ export default function TeacherView() {
   }
 
   return (
-    <div className="min-h-screen bg-gray-100">
+    <div className={`min-h-screen bg-gray-100 ${dashboardClass}`}>
       {/* Inline error banner */}
       {error && students.length > 0 && (
         <div className="bg-red-50 border-b border-red-200 px-4 py-2 flex items-center justify-between">
@@ -708,7 +710,7 @@ export default function TeacherView() {
               </div>
               <div className="space-y-3">
                 {Object.entries(waitingByReason).map(([reason, groupStudents]) => (
-                  <Card key={reason} className="border-2 border-yellow-200 bg-yellow-50">
+                  <Card key={reason} className="gp-queue-item border-2 border-yellow-200 bg-yellow-50">
                     <div className="p-3 border-b border-yellow-200 flex items-center justify-between">
                       <div className="flex items-center gap-2">
                         <span className="font-semibold text-yellow-800">{reason}</span>
@@ -746,7 +748,7 @@ export default function TeacherView() {
               </div>
               <div className="space-y-4">
                 {Object.entries(calledByReason).map(([reason, groupStudents]) => (
-                  <Card key={reason} className="border-2 border-red-200 bg-red-50">
+                  <Card key={reason} className="gp-queue-item border-2 border-red-200 bg-red-50">
                     <div className="p-3 border-b border-red-200 flex items-center justify-between">
                       <div className="flex items-center gap-2">
                         <span className="font-semibold text-red-800">{reason}</span>
@@ -789,7 +791,7 @@ export default function TeacherView() {
               </div>
               <div className="space-y-2">
                 {inTransitStudents.map(student => (
-                  <Card key={student.id} className="border-2 border-green-200 bg-green-50">
+                  <Card key={student.id} className="gp-queue-item border-2 border-green-200 bg-green-50">
                     <div className="p-3 flex items-center justify-between">
                       <div className="flex items-center gap-3">
                         <div className="w-10 h-10 bg-green-100 rounded-full flex items-center justify-center">
@@ -865,7 +867,7 @@ export default function TeacherView() {
         </main>
 
         {/* RIGHT PANEL - Announcements */}
-        <aside className="w-64 xl:w-72 bg-white border-l overflow-y-auto flex-shrink-0 hidden xl:block">
+        <aside className="w-64 xl:w-72 bg-white border-l overflow-y-auto flex-shrink-0 hidden xl:block gp-announcements">
           <div className="p-3 border-b bg-gray-50">
             <h2 className="font-semibold text-sm text-gray-700 flex items-center gap-2">
               <Megaphone className="w-4 h-4" />

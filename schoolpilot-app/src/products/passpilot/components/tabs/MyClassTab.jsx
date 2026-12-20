@@ -158,7 +158,7 @@ function downloadCsv(fileName, content) {
   URL.revokeObjectURL(url);
 }
 
-function MyClassTab() {
+function MyClassTab({ overlayClass = '' } = {}) {
   const [searchParams, setSearchParams] = useSearchParams();
   const [customReason, setCustomReason] = useState('');
   const [selectedStudentForCustom, setSelectedStudentForCustom] = useState(null);
@@ -980,13 +980,13 @@ function MyClassTab() {
     });
 
   return (
-    <div className="p-4">
+    <div className="p-4 pp-workspace">
       {returnLookup}
       <div className="mb-6">
         <div className="mb-2 flex flex-wrap items-center gap-2">
           <h2 className="text-xl font-semibold text-foreground">My Class</h2>
           {canonical ? (
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-300 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-950 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100">
+            <span className="pp-managed inline-flex items-center gap-1.5 rounded-full border border-amber-300 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-950 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100">
               <span className="h-1.5 w-1.5 rounded-full bg-amber-500" aria-hidden="true" />
               Managed in ClassPilot
             </span>
@@ -1031,7 +1031,7 @@ function MyClassTab() {
                     setActiveGradeId(grade.id);
                   }}
                   data-testid={`tab-grade-${grade.name}`}
-                  className={`flex items-center gap-2 ${isActive ? 'ring-2 ring-primary' : ''}`}
+                  className={`pp-class-tab flex items-center gap-2 ${isActive ? 'ring-2 ring-primary' : ''}`}
                 >
                   <Users className="w-4 h-4" aria-hidden="true" />
                   {grade.name}
@@ -1087,7 +1087,7 @@ function MyClassTab() {
                     <ChevronDown className="w-3 h-3" />
                   </Button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="start">
+                <DropdownMenuContent className={overlayClass} align="start">
                   <DropdownMenuItem
                     onClick={() => handleRetargetKiosks(currentActiveGrade.id, currentActiveGrade.name)}
                     data-testid="menu-send-to-kiosks"
@@ -1153,7 +1153,7 @@ function MyClassTab() {
                       <ChevronDown className="h-3 w-3" />
                     </Button>
                   </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end">
+                  <DropdownMenuContent className={overlayClass} align="end">
                     {myClasses.map((classItem) => (
                       <DropdownMenuItem
                         key={classItem.id}
@@ -1189,7 +1189,7 @@ function MyClassTab() {
         <div className="space-y-6">
           {/* Quick Stats */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <Card>
+            <Card className="pp-stat pp-stat-total">
               <CardContent className="p-4">
                 <div className="flex items-center">
                   <Users className="h-5 w-5 text-blue-600 mr-2" />
@@ -1200,7 +1200,7 @@ function MyClassTab() {
                 </div>
               </CardContent>
             </Card>
-            <Card>
+            <Card className="pp-stat pp-stat-out">
               <CardContent className="p-4">
                 <div className="flex items-center">
                   <Timer className="h-5 w-5 text-red-600 mr-2" />
@@ -1211,7 +1211,7 @@ function MyClassTab() {
                 </div>
               </CardContent>
             </Card>
-            <Card>
+            <Card className="pp-stat pp-stat-available">
               <CardContent className="p-4">
                 <div className="flex items-center">
                   <UserCheck className="h-5 w-5 text-green-600 mr-2" />
@@ -1511,7 +1511,7 @@ function MyClassTab() {
           {/* Currently Out Students */}
           <Card id="currently-out-section">
             <CardHeader>
-              <CardTitle className="flex items-center gap-2">
+              <CardTitle className="flex items-center gap-2 pp-section-title">
                 <Clock className="w-5 h-5 text-red-600" />
                 Currently Out - {currentActiveGrade.name}
               </CardTitle>
@@ -1534,7 +1534,8 @@ function MyClassTab() {
                     return (
                       <div
                         key={pass.id}
-                        className={`flex flex-col gap-3 rounded-lg border p-3 sm:flex-row sm:items-center sm:justify-between ${
+                        data-overdue={overdue}
+                        className={`pp-pass flex flex-col gap-3 rounded-lg border p-3 sm:flex-row sm:items-center sm:justify-between ${
                           overdue
                             ? 'border-amber-300 bg-amber-50 dark:border-amber-700 dark:bg-amber-950/30'
                             : 'border-red-200 bg-red-50 dark:border-red-800 dark:bg-red-900/20'
@@ -1553,7 +1554,7 @@ function MyClassTab() {
                               </span>
                               {overdueLabel ? (
                                 <span
-                                  className="inline-flex rounded-full border border-amber-300 bg-amber-100 px-2 py-1 text-xs font-semibold text-amber-800 dark:border-amber-700 dark:bg-amber-900/50 dark:text-amber-200"
+                                  className="inline-flex rounded-full border pp-overdue border-amber-300 bg-amber-100 px-2 py-1 text-xs font-semibold text-amber-800 dark:border-amber-700 dark:bg-amber-900/50 dark:text-amber-200"
                                   data-testid={`pass-overdue-${pass.id}`}
                                 >
                                   {overdueLabel}
@@ -1561,7 +1562,7 @@ function MyClassTab() {
                               ) : null}
                             </div>
                             <p className="text-sm text-muted-foreground">
-                              Out for <span className="tabular-nums" data-testid={`pass-duration-${pass.id}`}>{formatLivePassDuration(pass.issuedAt, nowMs)}</span>
+                              Out for <span className="tabular-nums pp-duration" data-testid={`pass-duration-${pass.id}`}>{formatLivePassDuration(pass.issuedAt, nowMs)}</span>
                               {pass.customDestination ? <> • {pass.customDestination}</> : null}
                               {' • Since '}{pass.issuedAt ? formatTime(pass.issuedAt, tz) : 'Unknown time'}
                             </p>
@@ -1584,12 +1585,13 @@ function MyClassTab() {
                                   variant="outline"
                                   size="sm"
                                   disabled={updatingPassId !== null}
+                                  className="pp-cancel"
                                   data-testid={`button-cancel-pass-${pass.id}`}
                                 >
                                   Cancel Pass
                                 </Button>
                               </AlertDialogTrigger>
-                              <AlertDialogContent>
+                              <AlertDialogContent className={overlayClass}>
                                 <AlertDialogHeader>
                                   <AlertDialogTitle>Cancel {studentName}&apos;s overdue pass?</AlertDialogTitle>
                                   <AlertDialogDescription>
@@ -1620,7 +1622,7 @@ function MyClassTab() {
           {/* Available Students */}
           <Card>
             <CardHeader>
-              <CardTitle className="flex items-center gap-2">
+              <CardTitle className="flex items-center gap-2 pp-section-title">
                 <UserCheck className="w-5 h-5 text-green-600" />
                 Available Students - {currentActiveGrade.name}
               </CardTitle>
@@ -1678,7 +1680,7 @@ function MyClassTab() {
                         <DropdownMenuTrigger asChild>
                           <button
                             type="button"
-                            className="flex w-full items-center justify-between rounded-lg border border-green-200 bg-green-50 p-3 text-left transition-colors hover:bg-green-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 dark:border-green-800 dark:bg-green-900/20 dark:hover:bg-green-900/30"
+                            className="pp-available flex w-full items-center justify-between rounded-lg border border-green-200 bg-green-50 p-3 text-left transition-colors hover:bg-green-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 dark:border-green-800 dark:bg-green-900/20 dark:hover:bg-green-900/30"
                             data-testid={`button-checkout-${student.id}`}
                           >
                             <div className="flex items-center space-x-3 flex-grow">
@@ -1697,7 +1699,7 @@ function MyClassTab() {
                             </div>
                           </button>
                         </DropdownMenuTrigger>
-                        <DropdownMenuContent align="start">
+                        <DropdownMenuContent className={overlayClass} align="start">
                           <DropdownMenuItem
                             onClick={() => handleMarkOut(student.id, `${student.firstName} ${student.lastName}`, 'general', '')}
                             className="flex items-center gap-2"
@@ -1752,7 +1754,7 @@ function MyClassTab() {
 
       {/* Custom Reason Dialog */}
       <Dialog open={isCustomReasonDialogOpen} onOpenChange={setIsCustomReasonDialogOpen}>
-        <DialogContent>
+        <DialogContent className={overlayClass}>
           <DialogHeader>
             <DialogTitle>Custom Reason for {selectedStudentForCustom?.firstName} {selectedStudentForCustom?.lastName}</DialogTitle>
           </DialogHeader>
@@ -1783,6 +1785,7 @@ function MyClassTab() {
               <Button
                 onClick={handleCustomReasonSubmit}
                 disabled={!customReason.trim()}
+                className="pp-mark-out"
                 data-testid="button-submit-custom-reason"
               >
                 Mark Out
@@ -1794,7 +1797,7 @@ function MyClassTab() {
 
       {/* Administrator-only rule override: offered when the server says canOverride. */}
       <AlertDialog open={!!ruleOverride} onOpenChange={(open) => { if (!open) setRuleOverride(null); }}>
-        <AlertDialogContent data-testid="dialog-rule-override">
+        <AlertDialogContent className={overlayClass} data-testid="dialog-rule-override">
           <AlertDialogHeader>
             <AlertDialogTitle>Issue this pass anyway?</AlertDialogTitle>
             <AlertDialogDescription>

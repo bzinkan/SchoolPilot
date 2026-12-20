@@ -94,7 +94,7 @@ export default function ReturnPassLookup({ kioskClient, onAuthorizationError, on
     setOpen(false); setSearch(''); setMatches(null); setSelected(null); setMessage(''); setError('');
   };
 
-  return <section aria-label="Return a pass" className={`mb-4 w-full rounded-lg border p-4 ${kiosk ? 'max-w-xl border-gray-700 bg-gray-900 text-white' : 'bg-card text-card-foreground'}`}>
+  return <section aria-label="Return a pass" data-open={open} className={`pp-return mb-4 w-full rounded-lg border p-4 ${kiosk ? 'max-w-xl border-gray-700 bg-gray-900 text-white' : 'bg-card text-card-foreground'}`}>
     <div className="flex flex-wrap items-center justify-between gap-2">
       <Button type="button" variant={kiosk ? 'default' : 'outline'} aria-expanded={open} onClick={() => setOpen(true)}>
         Return a pass
@@ -122,7 +122,7 @@ export default function ReturnPassLookup({ kioskClient, onAuthorizationError, on
           {match.firstName} {match.lastName}{match.studentIdNumber ? ` · ID ${match.studentIdNumber}` : ''}
         </Button>
       </li>)}</ul> : null}
-      {selected ? <div className="space-y-3 rounded-md border p-3">
+      {selected ? <div className="space-y-3 rounded-md border p-3 pp-return-confirm">
         <p>Mark {selected.firstName} {selected.lastName} returned?</p>
         <div className="flex flex-wrap gap-2">
           <Button type="button" onClick={returnPass} disabled={busy}>{busy ? 'Returning…' : 'Mark Returned'}</Button>

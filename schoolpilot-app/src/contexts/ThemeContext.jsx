@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useState, useEffect } from 'react';
+import { createContext, useContext, useState, useEffect } from 'react';
 
 const ThemeContext = createContext(null);
 
@@ -9,22 +9,19 @@ export function ThemeProvider({ children }) {
     // Default to system preference
     return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
   });
-  // A ClassPilot dashboard theme replaces light/dark while it is active. The
-  // stored preference is left untouched so it returns when the theme clears.
-  const [dashboardThemeActive, setDashboardThemeActiveState] = useState(false);
-  const setDashboardThemeActive = useCallback(active => setDashboardThemeActiveState(Boolean(active)), []);
 
+  // Dashboard artwork is local to ClassPilot. The browser mode remains independent.
   useEffect(() => {
     const root = document.documentElement;
     root.classList.remove('light', 'dark');
-    root.classList.add(dashboardThemeActive ? 'light' : theme);
+    root.classList.add(theme);
     localStorage.setItem('sp_theme', theme);
-  }, [theme, dashboardThemeActive]);
+  }, [theme]);
 
   const toggleTheme = () => setTheme((t) => (t === 'dark' ? 'light' : 'dark'));
 
   return (
-    <ThemeContext.Provider value={{ theme, setTheme, toggleTheme, dashboardThemeActive, setDashboardThemeActive }}>
+    <ThemeContext.Provider value={{ theme, setTheme, toggleTheme }}>
       {children}
     </ThemeContext.Provider>
   );

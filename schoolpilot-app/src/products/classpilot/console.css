@@ -1,0 +1,316 @@
+/* Teacher console only. Do not put transforms, filters or containment on
+   an ancestor of the fixed sidebar, class tools or student details. */
+.classpilot-console {
+  --cp-sky: var(--cp-light-sky, var(--school-sky));
+  --cp-ink: var(--cp-light-ink, var(--school-ink));
+  --cp-active: var(--cp-light-active, #17334e);
+  --cp-art: var(--cp-day-art, url("/school-day/classpilot-light.svg"));
+  --cp-band: var(--cp-sky);
+  --cp-card: var(--school-card);
+  --cp-edge: color-mix(in srgb, var(--cp-ink) 26%, var(--cp-sky));
+  --cp-line: color-mix(in srgb, var(--cp-ink) 16%, var(--cp-sky));
+  --cp-muted: color-mix(in srgb, var(--cp-ink) 77%, var(--cp-sky));
+  --cp-disabled: color-mix(in srgb, var(--cp-ink) 7%, var(--cp-sky));
+  --cp-gold: var(--cp-accent, var(--school-amber));
+  --cp-hover: color-mix(in srgb, var(--cp-active) 10%, var(--cp-card));
+  --cp-tools: #163550;
+  --cp-flight: #654792;
+  --cp-block: #a7372a;
+  --cp-alert-edge: #d45541;
+  --cp-selected: #fff1c5;
+  --cp-selected-ink: #172f49;
+  --cp-selected-edge: #e8b441;
+  --background: 48 100% 99%;
+  --foreground: 210 52% 19%;
+  --card: 0 0% 100%;
+  --card-foreground: 210 52% 19%;
+  --muted: 200 35% 95%;
+  --muted-foreground: 206 27% 35%;
+  --input: 200 29% 77%;
+  --border: 200 29% 81%;
+  --chrome-bg: var(--cp-sky);
+  --chrome-border: var(--cp-line);
+  --chrome-fg: var(--cp-ink);
+  --chrome-fg-soft: var(--cp-ink);
+  --chrome-muted: var(--cp-muted);
+  --chrome-subtle: var(--cp-muted);
+  --chrome-control-bg: var(--cp-card);
+  --chrome-control-border: var(--cp-edge);
+  --chrome-control-hover: var(--cp-hover);
+  --chrome-elevated: var(--cp-card);
+  --brand: var(--cp-gold);
+  --brand-fg: #172f49;
+  --rail-box-bg: transparent;
+  --rail-box-border: transparent;
+  --rail-on-bg: var(--cp-active);
+  --rail-on-fg: white;
+  --rail-on-hover: color-mix(in srgb, var(--cp-active) 86%, white);
+  --rail-on-border: var(--cp-active);
+  --rail-off-bg: var(--cp-card);
+  --rail-off-border: var(--cp-edge);
+  --rail-off-hover: var(--cp-hover);
+  --rail-off-fg: var(--cp-ink);
+  --rail-ring: var(--cp-active);
+  background-color: var(--school-paper);
+  color: var(--cp-ink);
+}
+.dark .classpilot-console {
+  --cp-sky: var(--cp-dark-sky, var(--school-sky));
+  --cp-ink: var(--school-ink);
+  --cp-active: var(--cp-dark-active, #b7dff0);
+  --cp-card: color-mix(in srgb, var(--cp-sky) 92%, white);
+  --cp-art: var(--cp-night-art, url("/school-day/classpilot-dark.svg"));
+  --cp-tools: #1d4059;
+  --cp-flight: #dfbcfe;
+  --cp-block: #ffaca8;
+  --cp-alert-edge: #ea8171;
+  --cp-selected: #38332a;
+  --cp-selected-ink: #ffdf97;
+  --cp-selected-edge: #a88136;
+  --rail-on-fg: #122e44;
+  --background: 210 50% 12%;
+  --foreground: 204 37% 94%;
+  --card: 208 40% 18%;
+  --card-foreground: 205 37% 95%;
+  --muted: 208 35% 21%;
+  --muted-foreground: 205 32% 77%;
+  --input: 205 26% 39%;
+  --border: 206 28% 33%;
+}
+.classpilot-console[data-theme] {
+  --cp-tools: color-mix(in srgb, var(--cp-light-ink, #142d42) 93%, black);
+}
+.dark .classpilot-console[data-theme] {
+  --cp-tools: var(--cp-card);
+  --tile-glass: color-mix(in srgb, var(--cp-sky) 95%, transparent);
+}
+
+/* Keep the masthead and activity bar measured by the existing observer.
+   The illustration is paint alone. Long content always has a solid backing. */
+.classpilot-console .classpilot-dashboard-header {
+  box-shadow: 0 1px 0 #0f314110;
+  background-color: var(--cp-sky);
+}
+.classpilot-console .classpilot-dashboard-header::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  backdrop-filter: none;
+  background: var(--cp-sky);
+}
+.classpilot-console .classpilot-dashboard-header > .h-0\.5 { background: var(--cp-stripe, var(--cp-gold)); }
+.classpilot-console .dashboard-header-brand svg { box-shadow: none; }
+.classpilot-console .brand-wordmark { color: var(--cp-wordmark, var(--cp-ink)); }
+.classpilot-console:not([data-theme]) .brand-wordmark,
+.classpilot-console[data-theme-ornament="none"] .brand-wordmark {
+  font: 700 22px/24px var(--school-book);
+  letter-spacing: -.065em;
+}
+.classpilot-console .dashboard-activity-title {
+  font: 700 17px/21px var(--school-book);
+  letter-spacing: -.046em;
+}
+.classpilot-console :is(.dashboard-account-trigger,.dashboard-header-navigation a):hover { background: var(--cp-hover); }
+.classpilot-console .dashboard-header-navigation a,
+.classpilot-console .dashboard-class-actions [data-testid="button-class-actions"] { background-color: var(--cp-card); }
+.classpilot-console .dashboard-class-actions [data-testid="button-class-actions"]:hover { background-color: var(--cp-hover); }
+.classpilot-console .dashboard-class-actions [data-testid="button-end-session"] {
+  background: #ae332b;
+  border-color: #a82c28;
+  color: white;
+}
+.classpilot-console .dashboard-class-actions [data-testid="button-end-session"]:enabled:hover { background: #922720; }
+.classpilot-console [data-testid="button-start-session"]:disabled {
+  opacity: 1;
+  color: var(--cp-muted);
+  background: var(--cp-disabled);
+}
+.classpilot-console [data-testid="badge-connection-status"] { border-radius: 7px; }
+.classpilot-console [data-testid="badge-connection-status"].bg-green-500\/15 {
+  color: var(--online-fg);
+  background: var(--online-wash);
+  border-color: var(--online-edge);
+}
+.classpilot-console [data-testid="badge-connection-status"] .bg-green-400 { background: var(--online-fg); }
+@media screen and (min-width: 1100px) {
+  .classpilot-console .classpilot-dashboard-header::before {
+    background: var(--cp-sky) var(--cp-art) 41% 10px / min(29%, 430px) auto no-repeat;
+  }
+  .classpilot-console .dashboard-activity-bar {
+    border-image: linear-gradient(90deg, var(--cp-line) 20%, transparent 28% 57%, var(--cp-line) 62%) 1;
+  }
+  .classpilot-console :is(.dashboard-activity-heading > *, .dashboard-activity-details > *, .dashboard-activity-observe, .dashboard-activity-notices) {
+    background-color: var(--cp-sky);
+  }
+  .classpilot-console .dashboard-header-brand > div { background: var(--cp-sky); }
+}
+@media screen and (min-width: 1100px) and (max-width: 1310px) {
+  .classpilot-console .classpilot-dashboard-header::before {
+    background-size: 25% auto;
+    background-position: 43% 15px;
+  }
+}
+
+/* The sidebar's visibility, offset, scrolling and collapse animation are
+   managed by ClassPilotSidebar. Only colors and typography change here. */
+.classpilot-console #classpilot-product-sidebar {
+  background: var(--cp-card);
+  color: var(--cp-ink);
+  border-color: var(--cp-line);
+}
+.classpilot-console .product-sidebar-toggle { color: white; background: var(--cp-tools); }
+.classpilot-console .product-sidebar-toggle:hover { background: #26587c; }
+.classpilot-console .product-toggle-pass { background: #245779; }
+.classpilot-console .product-toggle-go { background: #594787; }
+.classpilot-console .product-toggle:hover { background: #163550; }
+.classpilot-console .product-toggle > span:first-of-type { font: 700 15px/20px var(--school-book); letter-spacing: -.045em; }
+.classpilot-console #classpilot-product-sidebar select {
+  color: var(--cp-ink);
+  border-color: var(--cp-edge);
+  background: var(--cp-card);
+}
+.classpilot-console #classpilot-product-sidebar :is(.text-slate-400,.text-slate-500,.text-slate-600) { color: var(--cp-muted); }
+.classpilot-console #classpilot-product-sidebar :is(.text-blue-600,.text-indigo-600) { color: #215781; }
+.dark .classpilot-console #classpilot-product-sidebar :is(.text-blue-600,.text-indigo-600) { color: #b7e2ff; }
+.classpilot-console #classpilot-product-sidebar .text-white\/50 { color: #eeeafa; }
+.classpilot-console .chrome-toolbar {
+  background: var(--cp-band);
+  border-color: var(--cp-line);
+  border-radius: 11px;
+  box-shadow: inset 0 0 0 1px var(--cp-line);
+}
+.classpilot-console[data-theme] .chrome-toolbar { background: transparent; }
+.classpilot-console [data-testid="coverage-action-rail"],
+.classpilot-console [data-testid="coverage-action-rail"] button:not(:focus-visible) { box-shadow: none; }
+.classpilot-console [data-testid="coverage-action-rail"] button[aria-pressed="true"]:hover { color: var(--rail-on-fg); }
+.classpilot-console [data-testid="button-coverage-tab"] {
+  background: var(--cp-gold);
+  color: #192f46;
+  border-color: color-mix(in srgb, var(--cp-gold) 90%, black);
+}
+.classpilot-console [data-testid="button-coverage-tab"]:hover { background: #ffda80; }
+
+/* Status colors are semantic. No seasonal palette may overwrite one. */
+.classpilot-console {
+  --online-fg: #14684e;
+  --online-wash: #d8f2e6;
+  --online-edge: #b6dacc;
+}
+.dark .classpilot-console {
+  --online-fg: #96e6c4;
+  --online-wash: #1e5149;
+  --online-edge: #326154;
+}
+.classpilot-console [data-stat="online"] { --cp-tone: var(--online-fg); --cp-wash: var(--online-wash); --cp-stat: #f4fbf7; --cp-border: var(--online-edge); }
+.classpilot-console [data-stat="idle"] { --cp-tone: #894e08; --cp-wash: #ffedbd; --cp-stat: #fffcf1; --cp-border: #edd7a7; }
+.classpilot-console [data-stat="offline"] { --cp-tone: #4b6175; --cp-wash: #e0eaf1; --cp-stat: #f7f9fb; --cp-border: #c9d6df; }
+.classpilot-console [data-stat="offtask"] { --cp-tone: #a8362d; --cp-wash: #ffe0d8; --cp-stat: #fff6f2; --cp-border: #edc2b8; }
+.dark .classpilot-console [data-stat="online"] { --cp-stat: #163337; }
+.dark .classpilot-console [data-stat="idle"] { --cp-tone: #ffd789; --cp-wash: #53412a; --cp-stat: #332f2b; --cp-border: #665437; }
+.dark .classpilot-console [data-stat="offline"] { --cp-tone: #c3d4e3; --cp-wash: #324b61; --cp-stat: #203143; --cp-border: #40576b; }
+.dark .classpilot-console [data-stat="offtask"] { --cp-tone: #ffb4a8; --cp-wash: #633639; --cp-stat: #3b2832; --cp-border: #77454b; }
+.classpilot-console .chrome-stat { background: var(--cp-stat); border-color: var(--cp-border); border-radius: 10px; }
+.classpilot-console[data-theme] .chrome-stat { background: transparent; }
+.classpilot-console .chrome-stat > span:first-child { background: var(--cp-wash); color: var(--cp-tone); border-radius: 50%; }
+.classpilot-console .chrome-stat > span + span > span:nth-child(2) { color: var(--cp-tone); }
+.classpilot-console .chrome-stat .text-foreground { color: var(--cp-ink); font-family: var(--school-book); letter-spacing: -.06em; }
+.classpilot-console .chrome-stat:is(:enabled:hover,[aria-pressed="true"]) { --cp-stat: var(--cp-wash); }
+
+.classpilot-console [data-testid="badge-selection-count"].bg-amber-400 {
+  color: var(--cp-selected-ink);
+  background: var(--cp-selected);
+  box-shadow: inset 4px 0 #edb32a, inset 0 0 0 1px var(--cp-selected-edge);
+}
+.classpilot-console [data-testid="badge-selection-count"].bg-amber-400 > div { color: inherit; }
+.classpilot-console :is([data-class-tools-toolbar] button:not([role="checkbox"]),.tile-actions button,
+  [data-testid="button-student-data-tab"], [data-testid="button-select-all-students"], [data-testid="button-clear-selection"],
+  [data-testid="input-search-students"]) {
+  background-color: var(--cp-card);
+  color: var(--cp-ink);
+  border-color: var(--cp-edge);
+}
+.classpilot-console [data-testid="input-search-students"]::placeholder { color: var(--cp-muted); }
+.classpilot-console :is([data-class-tools-toolbar], .tile-actions) button:enabled:hover,
+.classpilot-console :is([data-testid="button-student-data-tab"], [data-testid="button-select-all-students"], [data-testid="button-clear-selection"]):enabled:hover {
+  background-color: var(--cp-hover);
+  border-color: var(--cp-muted);
+}
+.classpilot-console :is([data-class-tools-toolbar] button, [data-testid="button-clear-selection"], [data-testid="button-reroute-selected"]):disabled {
+  background: var(--cp-disabled);
+  color: color-mix(in srgb, var(--cp-muted) 82%, var(--cp-disabled));
+  border-color: var(--cp-line);
+  opacity: 1;
+}
+.classpilot-console [data-class-tools-toolbar] [data-testid*="block-list"]:enabled svg { color: var(--cp-block); }
+.classpilot-console [data-class-tools-toolbar] [data-testid*="flight-path"]:enabled svg { color: var(--cp-flight); }
+.classpilot-console[data-theme] :is([data-testid="focus-selection-hint"],[data-testid="saved-restriction-summary"],[data-testid="student-sort-status"]:not(.sr-only)) {
+  width: fit-content;
+  max-width: 100%;
+  border-radius: 5px;
+  background: var(--toolbar-glass);
+  color: var(--cp-ink);
+  text-shadow: none;
+  box-shadow: 0 0 0 2px var(--toolbar-glass);
+}
+.classpilot-console .student-tile { border-radius: 11px; box-shadow: 0 2px 5px #142a4212; }
+.classpilot-console .student-tile:hover { box-shadow: 0 3px 8px #142a4224; }
+.classpilot-console .student-tile.border-green-500\/30 { border-color: var(--online-edge); }
+.classpilot-console .student-tile.border-red-500 { border-color: var(--cp-alert-edge); }
+.classpilot-console .student-tile .bg-green-100 { background: var(--online-wash); color: var(--online-fg); }
+.classpilot-console .student-tile .text-green-600 { color: var(--online-fg); }
+.classpilot-console .student-tile [data-testid^="text-student-name-"] { color: var(--cp-ink); }
+.classpilot-console .student-tile [data-testid^="screenshot-current-"] { border-radius: 6px; }
+.classpilot-console .student-tile [data-testid^="badge-offtask-"] { color: #982e25; background: #ffe5dd; border-color: #f1bdb2; }
+.dark .classpilot-console .student-tile [data-testid^="badge-offtask-"] { color: #ffbfb0; background: #592f34; border-color: #965551; }
+.classpilot-console .student-tile:has([role="checkbox"][data-state="checked"]) {
+  --selection-ring: inset 0 0 0 3px var(--cp-gold);
+  box-shadow: var(--selection-ring);
+}
+.classpilot-console .student-tile::before { box-shadow: var(--selection-ring, none); }
+.classpilot-console .student-tile [role="checkbox"][data-state="checked"] {
+  color: var(--rail-on-fg);
+  background: var(--cp-active);
+  border-color: var(--cp-active);
+}
+.classpilot-console [aria-label="Class tools shortcuts"] {
+  background: var(--cp-tools);
+  color: white;
+  border-color: var(--cp-edge);
+}
+.classpilot-console [aria-label="Class tools shortcuts"] [data-testid="teacher-fab"] svg { color: var(--cp-gold); }
+.classpilot-console [data-testid="class-tools-panel"] {
+  color: var(--cp-ink);
+  background: var(--cp-card);
+  border-color: var(--cp-edge);
+}
+.classpilot-console [data-testid="class-tools-panel"] :is(header, footer) { background: var(--cp-sky); }
+.classpilot-console [data-testid="class-tools-panel"] header h2 { font-family: var(--school-book); letter-spacing: -.04em; }
+.classpilot-console [data-testid="class-tools-panel"] [role="tab"][aria-selected="true"] {
+  color: var(--cp-ink);
+  background: var(--cp-disabled);
+  border-color: var(--cp-gold);
+}
+
+/* Keyboard outlines have to work against both the pale sky and the night sky.
+   Keep the ring outside the selection banner's inset border. */
+.classpilot-console .classpilot-dashboard-header :is(button, select, a):focus-visible,
+.classpilot-console .dashboard-activity-bar:focus-visible,
+.classpilot-console [data-testid="badge-selection-count"]:focus-visible,
+.classpilot-console .chrome-stat:focus-visible,
+.classpilot-console #classpilot-product-sidebar :is(button,select):focus-visible {
+  outline: 2px solid var(--cp-active);
+  outline-offset: 2px;
+}
+.classpilot-console #classpilot-product-sidebar .product-toggle:focus-visible,
+.classpilot-console .product-sidebar-toggle:focus-visible {
+  outline: 2px solid white;
+  outline-offset: -4px;
+}
+.classpilot-console[data-theme] :is(.py-20.text-center, .py-12.text-center) {
+  background: var(--toolbar-glass);
+  border-radius: 11px;
+  color: var(--cp-ink);
+  text-shadow: none;
+}
