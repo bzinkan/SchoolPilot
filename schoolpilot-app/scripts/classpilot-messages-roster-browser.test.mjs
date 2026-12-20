@@ -145,6 +145,12 @@ async function messagesPage({ students, absentIds = [], openPanel = true, privat
         socket = ws;
         ws.send(JSON.stringify({ type: 'auth-success' }));
       }
+      // Keep the mock connection live across long keyboard and focus sequences.
+      // Without a pong the dashboard closes it before the next student message.
+      if (parsed.type === 'ping') {
+        ws.send(JSON.stringify({ type: 'pong' }));
+        return;
+      }
       if (parsed.type === 'subscribe-session') {
         ws.send(JSON.stringify({ type: 'session-subscription-success', sessionId: parsed.sessionId, teachingSessionId: parsed.sessionId, requestId: parsed.requestId }));
       }
