@@ -26,7 +26,7 @@ const products = [
     color: C.classpilot,
     icon: '📡',
     desc: 'See every student screen in real-time. Block distracting sites, lock devices, and keep your class on task — all from one dashboard.',
-    features: ['Live screen thumbnails', 'AI off-task detection', 'Website blocking', 'Teacher messaging'],
+    features: ['Live screen thumbnails', 'Off-task detection', 'Website blocking', 'Teacher messaging'],
   },
   {
     name: 'GoPilot',

@@ -190,7 +190,7 @@ const PRODUCTS = [
     name: "ClassPilot", href: "/products/classpilot", color: "#eab308", roleColor: "#a16207",
     role: "Chromebook monitoring",
     description: "See every student screen, lock devices, and apply site allow-lists during class, all from one dashboard.",
-    features: ["Live screen thumbnails", "AI off-task detection", "Teacher site allow-lists", "Teacher messaging"],
+    features: ["Live screen thumbnails", "Off-task detection", "Teacher site allow-lists", "Teacher messaging"],
   },
   {
     name: "PassPilot", href: "/products/passpilot", color: "#3b5bdb", roleColor: "#3b5bdb",
