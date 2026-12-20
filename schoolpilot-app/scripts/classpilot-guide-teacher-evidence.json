@@ -31,18 +31,20 @@
     "notes": "Checked official versus personal class editing, future-only automatic presets, co-teacher read-only preset access, inherited tab defaults, and today-only period permissions. School Library/sharing remains conditional on the school rollout."
   },
   "dashboard-theme": {
-    "reviewedOn": "2026-11-18",
-    "basis": "released-source-verified",
+    "reviewedOn": "2026-12-20",
+    "basis": "unverified",
     "sources": [
       "schoolpilot-app/src/products/classpilot/components/DashboardThemeCard.jsx",
+      "schoolpilot-app/src/contexts/ThemeContext.jsx",
       "schoolpilot-app/src/products/classpilot/pages/MySettings.jsx"
     ],
     "checks": [
+      "schoolpilot-app/scripts/classpilot-dashboard-load-state.test.mjs",
       "schoolpilot-app/scripts/dashboard-theme-calendar.test.mjs",
       "schoolpilot-app/scripts/dashboard-theme-isolation.test.mjs",
       "schoolpilot-app/scripts/teaching-tools-browser.test.mjs"
     ],
-    "notes": "Checked disabled/locked school states, school versus personal calendar, exact Save theme and upload labels, displayed library limit, image fit, light/dark replacement, and optional class-bound kiosk theme. Themes do not alter commands or status meaning."
+    "notes": "Local web build only. Checked the saved browser mode with seasonal presets and all three uploaded picture fits. School locks, calendar choices, kiosk binding and classroom controls retain their existing rules. Release status is unverified."
   },
   "schedule-changes": {
     "reviewedOn": "2026-11-18",

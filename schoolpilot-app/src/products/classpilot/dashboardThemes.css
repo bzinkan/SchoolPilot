@@ -10,20 +10,13 @@
    containing block and a stacking context and re-anchor fixed descendants. */
 
 [data-theme] {
-  --surface-glass: rgba(15, 23, 42, 0.62);
-  --toolbar-glass: var(--surface-glass);
-  --stat-glass: var(--surface-glass);
-  --stat-fg: var(--chrome-fg);
-  --stat-muted: var(--chrome-muted);
-  --tile-glass: rgba(255, 255, 255, 0.88);
-  --page-fg: #f8fafc;
-  --page-fg-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
-  --chrome-border: rgba(255, 255, 255, 0.12);
-  --chrome-control-bg: transparent;
-  --chrome-control-border: rgba(255, 255, 255, 0.35);
-  --chrome-control-hover: rgba(255, 255, 255, 0.1);
-  --chrome-elevated: rgba(255, 255, 255, 0.14);
-  --chrome-elevated-hover: rgba(255, 255, 255, 0.24);
+  --surface-glass: var(--cp-sky);
+  --toolbar-glass: color-mix(in srgb, var(--cp-band) 94%, transparent);
+  --stat-fg: var(--cp-ink);
+  --stat-muted: var(--cp-muted);
+  --tile-glass: color-mix(in srgb, var(--cp-card) 95%, transparent);
+  --page-fg: white;
+  --page-fg-shadow: 0 1px 3px #071422;
   background-color: hsl(var(--background));
   background-image: var(--page-image);
   background-position: center;
@@ -33,11 +26,8 @@
 }
 
 /* Header and toolbar: transparent element, glass on the layer behind it. */
-/* Native select popups. Every theme sets a near-white header text token and
-   Chrome paints the option list on its own canvas, so without this the
-   options inherit white text on a white popup (seen on Windows, Halloween,
-   class selector). Options get explicit dark-on-white colors and the select
-   a light scheme so the popup chrome matches them. */
+/* Windows may paint a light popup even with a dark header. Keep native
+   options explicitly dark on white in both modes. */
 [data-theme] select { color-scheme: light; }
 [data-theme] select option { color: #0f172a; background-color: #ffffff; }
 
@@ -48,7 +38,7 @@
 }
 [data-theme] .chrome-surface::before,
 [data-theme] .chrome-stat::before,
-[data-theme] [data-testid^="card-student-"]::before {
+[data-theme] .student-tile::before {
   content: "";
   position: absolute;
   inset: 0;
@@ -58,23 +48,23 @@
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
 }
-[data-theme] [data-class-tools-navigation] + .chrome-surface::before,
 [data-theme] .chrome-surface.chrome-toolbar::before { background: var(--toolbar-glass); }
 
 /* Stat cards keep their status tint on top of the glass. */
 [data-theme] .chrome-stat { position: relative; isolation: isolate; }
-[data-theme] .chrome-stat::before { background: var(--stat-glass); }
+[data-theme] .chrome-stat::before { background: color-mix(in srgb, var(--cp-stat) 96%, transparent); border-radius: 9px; }
 [data-theme] .chrome-stat .text-foreground { color: var(--stat-fg); }
 [data-theme] .chrome-stat .text-muted-foreground { color: var(--stat-muted); }
 
-/* Student tiles: light glass behind the card so screenshots stay readable.
+/* Student tiles: tinted glass behind the card so screenshots stay readable.
    Borders, status colors and badges are untouched. */
-[data-theme] [data-testid^="card-student-"] {
+[data-theme] .student-tile {
   position: relative;
   isolation: isolate;
   background-color: transparent;
 }
-[data-theme] [data-testid^="card-student-"]::before {
+[data-theme] .student-tile::before {
+  border-radius: 9px;
   background: var(--tile-glass);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
@@ -102,7 +92,7 @@
 @media (prefers-reduced-transparency: reduce) {
   [data-theme] .chrome-surface::before,
   [data-theme] .chrome-stat::before,
-  [data-theme] [data-testid^="card-student-"]::before {
+  [data-theme] .student-tile::before {
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
   }
@@ -112,7 +102,7 @@
   [data-theme] { background-image: none; }
   [data-theme] .chrome-surface::before,
   [data-theme] .chrome-stat::before,
-  [data-theme] [data-testid^="card-student-"]::before,
+  [data-theme] .student-tile::before,
   [data-theme] .tile-ornament { display: none; }
 }
 
@@ -124,8 +114,8 @@
 }
 [data-theme-clearance="sm"] [data-student-grid] { row-gap: 1.875rem; }
 [data-theme-clearance="md"] [data-student-grid] { row-gap: 2.25rem; }
-[data-theme-clearance="sm"] [data-testid^="card-student-"],
-[data-theme-clearance="md"] [data-testid^="card-student-"] { overflow: visible; }
+[data-theme-clearance="sm"] .student-tile,
+[data-theme-clearance="md"] .student-tile { overflow: visible; }
 
 .tile-ornament-cobweb { top: 0; right: 0; width: 38px; height: 38px; color: #94a3b8; opacity: 0.5; z-index: 0; }
 .tile-ornament-turkey { top: -27px; right: 14px; width: 54px; height: 54px; filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.25)); }
@@ -172,7 +162,7 @@
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 [data-theme="halloween"] .brand-wordmark { font-family: "Creepster", "Segoe UI", system-ui, sans-serif; font-weight: 400; font-size: 1.5rem; line-height: 1.75rem; letter-spacing: 0.04em; }
-[data-theme="christmas"] .brand-wordmark { font-family: "Mountains of Christmas", "Segoe UI", system-ui, sans-serif; font-weight: 700; font-size: 1.625rem; line-height: 1.75rem; letter-spacing: 0; color: #fef3c7; }
+[data-theme="christmas"] .brand-wordmark { font-family: "Mountains of Christmas", "Segoe UI", system-ui, sans-serif; font-weight: 700; font-size: 1.625rem; line-height: 1.75rem; letter-spacing: 0; color: var(--cp-wordmark); }
 [data-theme="valentines"] .brand-wordmark { font-family: "Pacifico", "Segoe UI", system-ui, sans-serif; font-weight: 400; font-size: 1.375rem; line-height: 1.75rem; letter-spacing: 0; }
 .header-ornament { width: 36px; height: 36px; flex-shrink: 0; margin-left: 2px; pointer-events: none; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.25)); }
 .header-ornament[data-ornament="halloween"], .header-ornament[data-ornament="thanksgiving"] { width: 40px; height: 40px; }
@@ -182,42 +172,6 @@
 .header-ornament[data-ornament="fall"] { transform: rotate(24deg); }
 @media print { .header-ornament { display: none; } }
 
-/* ─── Presets ────────────────────────────────────────────────────────── */
-[data-theme="halloween"] {
-  --brand: #f97316; --brand-strong: #ea580c; --brand-soft: #fdba74; --brand-fg: #120a24;
-  --chrome-fg: #f5f3ff; --chrome-fg-soft: #ede9fe; --chrome-subtle: #d6d3d1; --chrome-muted: #c4b5fd;
-  --sidetab-bg: #120a24; --sidetab-hover: #2a1850;
-  --surface-glass: rgba(18, 10, 36, 0.72); --toolbar-glass: rgba(14, 8, 28, 0.5); --stat-glass: rgba(14, 8, 28, 0.55);
-  --rail-box-bg: rgba(255, 255, 255, 0.06); --rail-box-border: rgba(249, 115, 22, 0.45);
-  --rail-on-bg: #f97316; --rail-on-border: #ea580c; --rail-on-hover: #fb923c; --rail-on-fg: #1c0a05;
-  --rail-off-bg: rgba(249, 115, 22, 0.14); --rail-off-border: rgba(249, 115, 22, 0.55); --rail-off-hover: rgba(249, 115, 22, 0.26); --rail-off-fg: #f5f3ff;
-  --rail-ring: #f97316; --rail-count-ring: rgba(0, 0, 0, 0.2);
-}
-
-[data-theme="thanksgiving"] {
-  --brand: #f59e0b; --brand-strong: #d97706; --brand-soft: #fcd34d; --brand-fg: #4a2c17;
-  --chrome-fg: #fff7ed; --chrome-fg-soft: #fde8d0; --chrome-subtle: #e7c9a9; --chrome-muted: #e7c9a9;
-  --chrome-control-bg: rgba(59, 34, 18, 0.6); --chrome-control-border: #8b5a2b; --chrome-elevated: #6b3f22; --chrome-elevated-hover: #8b5a2b;
-  --sidetab-bg: #4a2c17; --sidetab-hover: #6b3f22;
-  --surface-glass: rgba(74, 44, 23, 0.8); --toolbar-glass: rgba(255, 248, 236, 0.72); --stat-glass: rgba(255, 248, 236, 0.8);
-  --stat-fg: #2b1a0e; --stat-muted: #6b4320;
-  --page-fg: #2b1a0e; --page-fg-shadow: 0 1px 2px rgba(255, 255, 255, 0.6);
-  --rail-box-bg: rgba(255, 248, 236, 0.7); --rail-box-border: #f4c08a;
-  --rail-on-bg: #e07a2f; --rail-on-border: #c2410c; --rail-on-hover: #f0954a; --rail-on-fg: #2b1a0e;
-  --rail-off-bg: #fff4e6; --rail-off-border: #f4c08a; --rail-off-hover: #ffe9d1; --rail-off-fg: #2b1a0e;
-  --rail-ring: #e07a2f; --rail-count-ring: rgba(194, 65, 12, 0.25);
-}
-
-[data-theme="christmas"] {
-  --brand: #fcd34d; --brand-strong: #f59e0b; --brand-soft: #fde68a; --brand-fg: #7f1d1d;
-  --chrome-fg: #fff1f2; --chrome-fg-soft: #ffe4e6; --chrome-subtle: #fecdd3; --chrome-muted: #fecaca;
-  --sidetab-bg: #7f1d1d; --sidetab-hover: #991b1b;
-  --surface-glass: rgba(110, 20, 20, 0.74); --toolbar-glass: rgba(30, 10, 8, 0.5); --stat-glass: rgba(30, 10, 8, 0.55);
-  --rail-box-bg: rgba(255, 255, 255, 0.06); --rail-box-border: rgba(252, 165, 165, 0.45);
-  --rail-on-bg: #dc2626; --rail-on-border: #b91c1c; --rail-on-hover: #ef4444; --rail-on-fg: #ffffff;
-  --rail-off-bg: rgba(220, 38, 38, 0.18); --rail-off-border: rgba(252, 165, 165, 0.5); --rail-off-hover: rgba(220, 38, 38, 0.3); --rail-off-fg: #fff1f2;
-  --rail-ring: #dc2626; --rail-count-ring: rgba(0, 0, 0, 0.2);
-}
 /* A string of lights along the bottom edge of the console header. */
 [data-theme="christmas"] [data-class-tools-navigation]::after {
   content: "";
@@ -272,107 +226,109 @@
   filter: blur(28px) brightness(0.55);
   pointer-events: none;
 }
+/* The fixed blurred copy sits above the root background in this isolated
+   stacking context. Paint the sharp, fitted picture above that copy. */
+@media screen {
+  [data-theme="image"][data-image-fit="contain"]::after {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    background: var(--page-image) center / contain no-repeat;
+    pointer-events: none;
+  }
+}
 [data-theme="image"][data-image-fit="tile"] {
   background-size: 320px auto;
   background-repeat: repeat;
   background-position: top left;
 }
 
-/* A teacher's own uploaded background: neutral charcoal glass that reads over
-   any picture, SchoolPilot amber kept for the mark and the active rail. */
-[data-theme="image"] {
-  --chrome-fg: #f1f5f9; --chrome-fg-soft: #e2e8f0; --chrome-subtle: #cbd5e1; --chrome-muted: #cbd5e1;
-  --sidetab-bg: #0f172a; --sidetab-hover: #1e293b;
-  --surface-glass: rgba(15, 23, 42, 0.66); --toolbar-glass: rgba(15, 23, 42, 0.5); --stat-glass: rgba(15, 23, 42, 0.55);
-  --rail-box-bg: rgba(255, 255, 255, 0.06); --rail-box-border: rgba(251, 191, 36, 0.45);
-  --rail-on-bg: #fbbf24; --rail-on-border: #f59e0b; --rail-on-hover: #fcd34d; --rail-on-fg: #0f172a;
-  --rail-off-bg: rgba(255, 255, 255, 0.1); --rail-off-border: rgba(255, 255, 255, 0.3); --rail-off-hover: rgba(255, 255, 255, 0.18); --rail-off-fg: #f1f5f9;
-  --rail-ring: #fbbf24; --rail-count-ring: rgba(0, 0, 0, 0.2);
-}
 
-/* ─── Phase 3 presets ────────────────────────────────────────────────── */
-[data-theme="valentines"] {
-  --brand: #fb7185; --brand-strong: #e11d48; --brand-soft: #fecdd3; --brand-fg: #881337;
-  --chrome-fg: #fff1f2; --chrome-fg-soft: #ffe4e6; --chrome-subtle: #fecdd3; --chrome-muted: #fecdd3;
-  --sidetab-bg: #9f1239; --sidetab-hover: #be123c;
-  --surface-glass: rgba(159, 18, 57, 0.78); --toolbar-glass: rgba(255, 255, 255, 0.66); --stat-glass: rgba(255, 241, 242, 0.8);
-  --stat-fg: #1b1e26; --stat-muted: #636a75; --page-fg: #4c0519; --page-fg-shadow: 0 1px 2px rgba(255, 255, 255, 0.6);
-  --rail-box-bg: rgba(255, 241, 242, 0.85); --rail-box-border: #fda4af;
-  --rail-on-bg: #e11d48; --rail-on-border: #be123c; --rail-on-hover: #f43f5e; --rail-on-fg: #ffffff;
-  --rail-off-bg: #fff1f2; --rail-off-border: #fda4af; --rail-off-hover: #ffe4e6; --rail-off-fg: #1b1e26;
-  --rail-ring: #e11d48; --rail-count-ring: rgba(190, 18, 60, 0.25);
+/* A preset supplies the artwork and its accent. Light and dark use the same
+   layout, status palette and contrast rules, including uploaded pictures. */
+[data-theme="christmas"] {
+  --cp-light-sky: #eef8f2; --cp-dark-sky: #123434;
+  --cp-light-ink: #143f38; --cp-light-active: #974039; --cp-dark-active: #b3e3d1;
+  --cp-accent: #ffcc55; --cp-stripe: #cf5147;
+  --cp-day-art: url("/school-day/classpilot-christmas-light.svg");
+  --cp-night-art: url("/school-day/classpilot-christmas-dark.svg");
 }
-[data-theme="st-patricks"] {
-  --brand: #fbbf24; --brand-strong: #f59e0b; --brand-soft: #fde68a; --brand-fg: #14532d;
-  --chrome-fg: #f0fdf4; --chrome-fg-soft: #dcfce7; --chrome-subtle: #bbf7d0; --chrome-muted: #bbf7d0;
-  --sidetab-bg: #14532d; --sidetab-hover: #166534;
-  --surface-glass: rgba(20, 83, 45, 0.8); --toolbar-glass: rgba(255, 255, 255, 0.66); --stat-glass: rgba(240, 253, 244, 0.8);
-  --stat-fg: #1b1e26; --stat-muted: #636a75; --page-fg: #052e16; --page-fg-shadow: 0 1px 2px rgba(255, 255, 255, 0.6);
-  --rail-box-bg: rgba(240, 253, 244, 0.85); --rail-box-border: #86efac;
-  --rail-on-bg: #15803d; --rail-on-border: #166534; --rail-on-hover: #16a34a; --rail-on-fg: #ffffff;
-  --rail-off-bg: #f0fdf4; --rail-off-border: #86efac; --rail-off-hover: #dcfce7; --rail-off-fg: #1b1e26;
-  --rail-ring: #15803d; --rail-count-ring: rgba(21, 128, 61, 0.25);
+[data-theme="halloween"] {
+  --cp-light-sky: #f2edfc; --cp-dark-sky: #251d40;
+  --cp-light-ink: #33244d; --cp-light-active: #503579; --cp-dark-active: #d4baf7;
+  --cp-accent: #ffaf54; --cp-stripe: #ef842b;
+  --cp-day-art: url("/school-day/classpilot-halloween-light.svg");
+  --cp-night-art: url("/school-day/classpilot-halloween-dark.svg");
 }
-[data-theme="easter"] {
-  --brand: #f9a8d4; --brand-strong: #f472b6; --brand-soft: #fbcfe8; --brand-fg: #5b21b6;
-  --chrome-fg: #f5f3ff; --chrome-fg-soft: #ede9fe; --chrome-subtle: #ddd6fe; --chrome-muted: #ddd6fe;
-  --sidetab-bg: #6d28d9; --sidetab-hover: #7c3aed;
-  --surface-glass: rgba(124, 58, 237, 0.72); --toolbar-glass: rgba(255, 255, 255, 0.66); --stat-glass: rgba(245, 243, 255, 0.8);
-  --stat-fg: #1b1e26; --stat-muted: #636a75; --page-fg: #1e1b4b; --page-fg-shadow: 0 1px 2px rgba(255, 255, 255, 0.6);
-  --rail-box-bg: rgba(245, 243, 255, 0.85); --rail-box-border: #c4b5fd;
-  --rail-on-bg: #7c3aed; --rail-on-border: #6d28d9; --rail-on-hover: #8b5cf6; --rail-on-fg: #ffffff;
-  --rail-off-bg: #f5f3ff; --rail-off-border: #c4b5fd; --rail-off-hover: #ede9fe; --rail-off-fg: #1b1e26;
-  --rail-ring: #7c3aed; --rail-count-ring: rgba(109, 40, 217, 0.25);
-}
-[data-theme="spring"] {
-  --brand: #f472b6; --brand-strong: #ec4899; --brand-soft: #fbcfe8; --brand-fg: #365314;
-  --chrome-fg: #f7fee7; --chrome-fg-soft: #ecfccb; --chrome-subtle: #d9f99d; --chrome-muted: #d9f99d;
-  --sidetab-bg: #3f6212; --sidetab-hover: #4d7c0f;
-  --surface-glass: rgba(63, 98, 18, 0.78); --toolbar-glass: rgba(255, 255, 255, 0.66); --stat-glass: rgba(247, 254, 231, 0.8);
-  --stat-fg: #1b1e26; --stat-muted: #636a75; --page-fg: #1a2e05; --page-fg-shadow: 0 1px 2px rgba(255, 255, 255, 0.6);
-  --rail-box-bg: rgba(247, 254, 231, 0.85); --rail-box-border: #bef264;
-  --rail-on-bg: #65a30d; --rail-on-border: #4d7c0f; --rail-on-hover: #84cc16; --rail-on-fg: #1a2e05;
-  --rail-off-bg: #f7fee7; --rail-off-border: #bef264; --rail-off-hover: #ecfccb; --rail-off-fg: #1b1e26;
-  --rail-ring: #65a30d; --rail-count-ring: rgba(77, 124, 15, 0.25);
-}
-[data-theme="summer"] {
-  --brand: #fbbf24; --brand-strong: #f59e0b; --brand-soft: #fde68a; --brand-fg: #134e4a;
-  --chrome-fg: #f0fdfa; --chrome-fg-soft: #ccfbf1; --chrome-subtle: #99f6e4; --chrome-muted: #99f6e4;
-  --sidetab-bg: #0f766e; --sidetab-hover: #0d9488;
-  --surface-glass: rgba(15, 118, 110, 0.8); --toolbar-glass: rgba(255, 255, 255, 0.66); --stat-glass: rgba(240, 253, 250, 0.8);
-  --stat-fg: #1b1e26; --stat-muted: #636a75; --page-fg: #134e4a; --page-fg-shadow: 0 1px 2px rgba(255, 255, 255, 0.6);
-  --rail-box-bg: rgba(240, 253, 250, 0.85); --rail-box-border: #99f6e4;
-  --rail-on-bg: #14b8a6; --rail-on-border: #0f766e; --rail-on-hover: #2dd4bf; --rail-on-fg: #042f2e;
-  --rail-off-bg: #f0fdfa; --rail-off-border: #99f6e4; --rail-off-hover: #ccfbf1; --rail-off-fg: #1b1e26;
-  --rail-ring: #0f766e; --rail-count-ring: rgba(15, 118, 110, 0.25);
-}
-[data-theme="fall"] {
-  --brand: #f59e0b; --brand-strong: #d97706; --brand-soft: #fcd34d; --brand-fg: #431407;
-  --chrome-fg: #fff7ed; --chrome-fg-soft: #ffedd5; --chrome-subtle: #fed7aa; --chrome-muted: #fed7aa;
-  --sidetab-bg: #431407; --sidetab-hover: #7c2d12;
-  --surface-glass: rgba(67, 20, 7, 0.78); --toolbar-glass: rgba(67, 20, 7, 0.45); --stat-glass: rgba(67, 20, 7, 0.5);
-  --rail-box-bg: rgba(255, 255, 255, 0.06); --rail-box-border: rgba(251, 146, 60, 0.45);
-  --rail-on-bg: #c2410c; --rail-on-border: #9a3412; --rail-on-hover: #ea580c; --rail-on-fg: #ffffff;
-  --rail-off-bg: rgba(251, 146, 60, 0.16); --rail-off-border: rgba(251, 146, 60, 0.55); --rail-off-hover: rgba(251, 146, 60, 0.28); --rail-off-fg: #fff7ed;
-  --rail-ring: #c2410c; --rail-count-ring: rgba(0, 0, 0, 0.2);
-}
-[data-theme="winter"] {
-  --brand: #e0f2fe; --brand-strong: #bae6fd; --brand-soft: #f0f9ff; --brand-fg: #1e3a8a;
-  --chrome-fg: #eff6ff; --chrome-fg-soft: #dbeafe; --chrome-subtle: #bfdbfe; --chrome-muted: #bfdbfe;
-  --sidetab-bg: #1e3a8a; --sidetab-hover: #1d4ed8;
-  --surface-glass: rgba(30, 58, 138, 0.74); --toolbar-glass: rgba(23, 37, 84, 0.45); --stat-glass: rgba(23, 37, 84, 0.5);
-  --rail-box-bg: rgba(255, 255, 255, 0.06); --rail-box-border: rgba(224, 242, 254, 0.45);
-  --rail-on-bg: #e0f2fe; --rail-on-border: #bae6fd; --rail-on-hover: #f0f9ff; --rail-on-fg: #0c4a6e;
-  --rail-off-bg: rgba(224, 242, 254, 0.14); --rail-off-border: rgba(224, 242, 254, 0.5); --rail-off-hover: rgba(224, 242, 254, 0.26); --rail-off-fg: #eff6ff;
-  --rail-ring: #bae6fd; --rail-count-ring: rgba(0, 0, 0, 0.2);
+[data-theme="thanksgiving"] {
+  --cp-light-sky: #fff3df; --cp-dark-sky: #3b271c;
+  --cp-light-ink: #582b14; --cp-light-active: #904113; --cp-dark-active: #f6ce98;
+  --cp-accent: #ffbd54; --cp-stripe: #ce6626;
+  --cp-day-art: url("/school-day/classpilot-light.svg#thanksgiving");
+  --cp-night-art: url("/school-day/classpilot-dark.svg#thanksgiving");
 }
 [data-theme="advent"] {
-  --brand: #fcd34d; --brand-strong: #f59e0b; --brand-soft: #fde68a; --brand-fg: #3b0764;
-  --chrome-fg: #f5f3ff; --chrome-fg-soft: #ede9fe; --chrome-subtle: #ddd6fe; --chrome-muted: #c4b5fd;
-  --sidetab-bg: #3b0764; --sidetab-hover: #4c1d95;
-  --surface-glass: rgba(59, 7, 100, 0.78); --toolbar-glass: rgba(46, 16, 101, 0.45); --stat-glass: rgba(46, 16, 101, 0.5);
-  --rail-box-bg: rgba(255, 255, 255, 0.06); --rail-box-border: rgba(196, 181, 253, 0.45);
-  --rail-on-bg: #7c3aed; --rail-on-border: #6d28d9; --rail-on-hover: #8b5cf6; --rail-on-fg: #ffffff;
-  --rail-off-bg: rgba(167, 139, 250, 0.16); --rail-off-border: rgba(196, 181, 253, 0.5); --rail-off-hover: rgba(167, 139, 250, 0.28); --rail-off-fg: #f5f3ff;
-  --rail-ring: #7c3aed; --rail-count-ring: rgba(0, 0, 0, 0.2);
+  --cp-light-sky: #f2ebfb; --cp-dark-sky: #2b2043;
+  --cp-light-ink: #3d2853; --cp-light-active: #5c387a; --cp-dark-active: #d6c0ff;
+  --cp-accent: #ffcf71; --cp-stripe: #9970ce;
+  --cp-day-art: url("/school-day/classpilot-light.svg#advent");
+  --cp-night-art: url("/school-day/classpilot-dark.svg#advent");
 }
+[data-theme="valentines"] {
+  --cp-light-sky: #fff1f3; --cp-dark-sky: #3e202f;
+  --cp-light-ink: #5a2437; --cp-light-active: #9d2448; --cp-dark-active: #ffb1c3;
+  --cp-accent: #ffd191; --cp-stripe: #dc4365;
+  --cp-day-art: url("/school-day/classpilot-light.svg#valentines");
+  --cp-night-art: url("/school-day/classpilot-dark.svg#valentines");
+}
+[data-theme="st-patricks"] {
+  --cp-light-sky: #e9f7ed; --cp-dark-sky: #0c3028;
+  --cp-light-ink: #14442d; --cp-light-active: #13643e; --cp-dark-active: #97e4ad;
+  --cp-accent: #ffcf57; --cp-stripe: #209557;
+  --cp-day-art: url("/school-day/classpilot-light.svg#st-patricks");
+  --cp-night-art: url("/school-day/classpilot-dark.svg#st-patricks");
+}
+[data-theme="easter"] {
+  --cp-light-sky: #f7f0fe; --cp-dark-sky: #302545;
+  --cp-light-ink: #41315c; --cp-light-active: #67498e; --cp-dark-active: #d6c4ff;
+  --cp-accent: #ffce77; --cp-stripe: #ae86d4;
+  --cp-day-art: url("/school-day/classpilot-light.svg#easter");
+  --cp-night-art: url("/school-day/classpilot-dark.svg#easter");
+}
+[data-theme="spring"] {
+  --cp-light-sky: #f3f9e7; --cp-dark-sky: #203524;
+  --cp-light-ink: #2a4427; --cp-light-active: #416326; --cp-dark-active: #c7e991;
+  --cp-accent: #ffd455; --cp-stripe: #83b458;
+  --cp-day-art: url("/school-day/classpilot-light.svg#spring");
+  --cp-night-art: url("/school-day/classpilot-dark.svg#spring");
+}
+[data-theme="summer"] {
+  --cp-light-sky: #e0f8f7; --cp-dark-sky: #0e333c;
+  --cp-light-ink: #11404c; --cp-light-active: #056468; --cp-dark-active: #93ece8;
+  --cp-accent: #ffcb51; --cp-stripe: #0e9a91;
+  --cp-day-art: url("/school-day/classpilot-light.svg#summer");
+  --cp-night-art: url("/school-day/classpilot-dark.svg#summer");
+}
+[data-theme="fall"] {
+  --cp-light-sky: #fff2e4; --cp-dark-sky: #39251b;
+  --cp-light-ink: #49281a; --cp-light-active: #963a16; --cp-dark-active: #ffba85;
+  --cp-accent: #ffc15c; --cp-stripe: #d65025;
+  --cp-day-art: url("/school-day/classpilot-light.svg#fall");
+  --cp-night-art: url("/school-day/classpilot-dark.svg#fall");
+}
+[data-theme="winter"] {
+  --cp-light-sky: #eef7ff; --cp-dark-sky: #162c48;
+  --cp-light-ink: #1b3958; --cp-light-active: #285b91; --cp-dark-active: #a6d6ff;
+  --cp-accent: #ffd97c; --cp-stripe: #4f97ca;
+  --cp-day-art: url("/school-day/classpilot-light.svg#winter");
+  --cp-night-art: url("/school-day/classpilot-dark.svg#winter");
+}
+
+[data-theme="image"] { --cp-day-art: none; --cp-night-art: none; }
+[data-theme="christmas"] { --cp-wordmark: #823238; --cp-band: #fffcf6; }
+.dark [data-theme="christmas"] { --cp-wordmark: #fff1c9; --cp-band: #103033; }
+[data-theme="halloween"] { --cp-wordmark: #462468; }
+.dark [data-theme="halloween"] { --cp-wordmark: #ffbf67; }
+[data-theme="halloween"] .tile-ornament-cobweb { opacity: .7; color: #9286a9; }
+.dark [data-theme="halloween"] .tile-ornament-cobweb { color: #b0a2c9; }

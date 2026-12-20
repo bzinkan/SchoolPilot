@@ -62,7 +62,7 @@ export default function ClassPilotSidebar({ isOpen, onToggle }) {
         aria-controls="classpilot-product-sidebar"
         data-testid="button-classpilot-sidebar"
         style={{ top: navigationBottom + 16 }}
-        className={`fixed z-40 hidden lg:flex items-center justify-center
+        className={`product-sidebar-toggle fixed z-40 hidden lg:flex items-center justify-center
           w-6 h-12 rounded-r-lg
           bg-sidetab hover:bg-sidetab-hover text-chrome-fg/80 hover:text-chrome-fg
           transition-[left,background-color,color] duration-300 cursor-pointer

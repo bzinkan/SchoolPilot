@@ -1,0 +1,202 @@
+.school-day-home {
+  --sd-navy: #172f49;
+  --sd-muted: #405970;
+  --sd-title: "Bookman Old Style", Georgia, serif;
+  min-height: 100vh;
+  color: var(--sd-navy);
+  color-scheme: light;
+  background: #fffefa;
+  font: 16px/normal "Segoe UI", system-ui, sans-serif;
+}
+
+.school-day-home a { color: inherit; text-decoration: none; }
+.school-day-home a:hover { color: #00559d; }
+.school-day-home :focus-visible { outline: 3px solid #1264bf; outline-offset: 4px; }
+.school-day-home svg { display: block; flex-shrink: 0; }
+.school-day-home :is(h1, h2) { margin: 0; font-family: var(--sd-title); font-weight: 700; letter-spacing: -.065em; }
+.sd-wrap { max-width: 1220px; width: 87%; margin: auto; }
+.sd-sky { background: #e8f5f8; }
+
+.sd-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 36px;
+  padding: 24px 0;
+}
+
+.sd-brand { display: inline-flex; align-items: center; gap: 10px; font: 700 25px/1 var(--sd-title); letter-spacing: -1.65px; }
+.sd-brand svg { width: 39px; height: 39px; }
+.sd-head nav { margin-left: auto; display: flex; align-items: center; gap: clamp(24px, 3.1vw, 48px); font-weight: 600; }
+.sd-head nav a { padding: 8px 0; }
+
+.school-day-home .sd-solid {
+  display: inline-block;
+  padding: 13px 23px;
+  border-radius: 7px;
+  color: white;
+  background: var(--sd-navy);
+  text-align: center;
+  font-size: 15px;
+  line-height: 1.2;
+  font-weight: 650;
+}
+
+.school-day-home .sd-solid:hover { background: #264c6d; color: white; }
+
+.sd-hero {
+  position: relative;
+  display: grid;
+  grid-template-columns: 46% 54%;
+  align-items: center;
+  padding-bottom: 25px;
+}
+
+.sd-intro { z-index: 1; }
+.sd-hero h1 { font-size: min(4.5vw, 63px); line-height: 1.035; }
+.sd-hero p { font-size: clamp(17px, 1.46vw, 21px); color: #304c63; line-height: 1.55; margin-top: 21px; max-width: 23em; text-wrap: pretty; }
+.sd-scene { width: 108%; max-width: none; margin: -9px -4% 0; pointer-events: none; overflow: hidden; }
+
+.sd-motion {
+  position: absolute;
+  right: -4.4%;
+  bottom: 19px;
+  display: grid;
+  place-items: center;
+  width: 35px;
+  height: 35px;
+  border: 1px solid #afc9d1;
+  border-radius: 50%;
+  color: #375f6e;
+  background: transparent;
+}
+
+.sd-motion:hover { background: white; }
+.sd-motion::after { content: ""; position: absolute; inset: -5px; }
+.sd-moments { padding: 18px 0 32px; }
+
+.sd-moment {
+  display: grid;
+  grid-template-columns: 14% 25% minmax(0, 1fr) 42px;
+  align-items: center;
+  gap: 10px;
+  padding: 23px 0;
+}
+
+.sd-moment + .sd-moment { border-top: 1px solid #cedadf; }
+
+.sd-moment time {
+  width: fit-content;
+  font: 700 clamp(16px, 1.5vw, 21px)/1.3 "Segoe Print", "Bradley Hand", "Comic Sans MS", cursive;
+  letter-spacing: -.05em;
+  white-space: nowrap;
+  transform: rotate(-3deg);
+}
+
+.sd-moment h2 { display: flex; align-items: center; gap: 10px; font-size: clamp(23px, 2.2vw, 32px); letter-spacing: -.055em; }
+.sd-moment h2 svg { width: 40px; height: 34px; transform: rotate(-12deg); }
+.sd-moment strong { font-size: clamp(17px, 1.42vw, 20px); font-weight: 650; line-height: 1.3; letter-spacing: -.018em; }
+.sd-moment p { color: var(--sd-muted); font-size: 16px; line-height: 1.45; margin-top: 4px; text-wrap: pretty; }
+.sd-next { display: grid; place-items: center; justify-self: end; width: 40px; height: 40px; border-radius: 50%; border: 1px solid #bacdd3; }
+.sd-moment:is(:hover, :focus-visible) .sd-next { background: var(--sd-navy); color: white; border-color: var(--sd-navy); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .sd-moment h2 svg { transition: transform .15s; }
+  .sd-moment:hover h2 svg { transform: translate(3px, -4px) rotate(-18deg); }
+}
+
+.sd-campaign { padding: 40px 24px; background: #e8f5f8; text-align: center; }
+.sd-campaign p { margin: 20px auto; }
+
+.sd-footer {
+  border-top: 1px solid #cedadf;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  flex-wrap: wrap;
+  padding: 22px 0 34px;
+  color: var(--sd-muted);
+  font-size: 14px;
+}
+
+.sd-footer nav { display: flex; gap: 19px; flex-wrap: wrap; }
+.sd-footer a:hover { text-decoration: underline; }
+.sd-footer .sd-brand { font-size: 18px; letter-spacing: -1px; gap: 8px; }
+.sd-footer .sd-brand svg { width: 26px; height: 26px; }
+.sd-footer small { width: 100%; font-size: 12px; }
+
+@media (max-width: 1020px) {
+  .sd-wrap { width: 91%; }
+  .sd-head { gap: 24px; }
+  .sd-head nav { font-size: 15px; gap: 19px; }
+  .sd-hero { padding: 15px 0 30px; }
+  .sd-hero h1 { font-size: 4.65vw; }
+  .sd-hero p { font-size: 17px; }
+  .sd-scene { margin: 0 -3%; width: 106%; }
+  .sd-motion { right: -2.5%; bottom: 10px; }
+  .sd-moment { grid-template-columns: 13% 24% minmax(0, 1fr) 35px; gap: 8px; }
+  .sd-moment h2 { gap: 5px; }
+  .sd-moment p { font-size: 15px; }
+  .sd-next { width: 34px; height: 34px; }
+  .sd-moment h2 svg { width: 32px; }
+}
+
+@media (max-width: 820px) {
+  .sd-head { gap: 15px; }
+  .sd-head nav { gap: 17px; font-size: 14px; }
+  .sd-brand { font-size: 22px; gap: 7px; }
+  .sd-brand svg { width: 34px; height: 34px; }
+  .school-day-home .sd-solid { padding: 12px 16px; font-size: 14px; }
+  .sd-hero p { font-size: 16px; margin-top: 13px; }
+  .sd-hero { padding: 20px 0 33px; }
+  .sd-moment { grid-template-columns: 14% 24% minmax(0, 1fr) 35px; }
+  .sd-moment h2 { font-size: 21px; }
+  .sd-moment strong { font-size: 16px; }
+  .sd-moment p { font-size: 14px; }
+}
+
+@media (max-width: 700px) {
+  .sd-wrap { width: 89%; }
+  .sd-head { display: grid; grid-template-columns: 1fr auto; padding: 17px 0 0; gap: 13px; }
+  .sd-head nav { grid-column: 1/-1; grid-row: 2; margin: 0; justify-content: space-around; flex-wrap: wrap; border-top: 1px solid #17364c26; padding-top: 5px; font-size: 15px; }
+  .sd-head .sd-solid { grid-row: 1; grid-column: 2; }
+  .sd-hero { grid-template-columns: minmax(0, 1fr); padding: 28px 0 20px; text-align: center; }
+  .sd-hero h1 { font-size: min(9.65vw, 57px); }
+  .sd-hero p { max-width: 26em; margin: 13px auto 0; line-height: 1.45; text-wrap: balance; }
+  .sd-scene { width: 101%; margin: 3px auto 0; max-width: 500px; }
+  .sd-motion { bottom: 4px; right: -3.1%; width: 32px; height: 32px; }
+  .sd-moments { padding: 4px 0 14px; }
+  .sd-moment { padding: 20px 0; grid-template-columns: auto minmax(0, 1fr) 32px; gap: 8px 13px; }
+  .sd-moment h2 { grid-column: 1; grid-row: 1; gap: 6px; font-size: 23px; }
+  .sd-moment time { grid-column: 2; grid-row: 1; font-size: 14px; color: #466178; justify-self: end; }
+  .sd-blurb { grid-column: 1/3; grid-row: 2; }
+  .sd-next { grid-column: 3; grid-row: 1/3; }
+  .sd-moment p { font-size: 15px; }
+  .sd-moment strong { font-size: 17px; }
+  .sd-footer .sd-brand { display: none; }
+  .sd-footer nav { gap: 13px; font-size: 13px; }
+  .sd-footer { gap: 12px; }
+  .sd-footer nav a { display: inline-flex; align-items: center; min-height: 24px; }
+}
+
+@media (max-width: 420px) {
+  .school-day-home .sd-solid { padding: 11px 12px; font-size: 13px; }
+  .sd-brand { font-size: 20px; }
+  .sd-brand svg { width: 31px; height: 31px; }
+  .sd-head nav { font-size: 14px; }
+  .sd-moment time { font-size: 13px; }
+  .sd-moment { gap: 7px 14px; }
+  .sd-moment h2 { font-size: 22px; }
+  .sd-moment h2 svg { width: 28px; }
+  .sd-footer nav { display: grid; grid-template-columns: repeat(3, 1fr); width: 100%; gap: 6px 14px; }
+}
+
+@media (max-width: 348px) {
+  .sd-head { gap: 10px; }
+  .sd-head nav { gap: 8px; }
+  .sd-head .sd-solid { max-width: 105px; }
+  .sd-moment time { font-size: 12px; }
+  .sd-moment h2 { font-size: 20px; }
+  .sd-moment { gap: 8px; }
+}

@@ -180,7 +180,7 @@ export default function PassPilotMiniView() {
         onClick={() => setExpanded(!expanded)}
         aria-expanded={expanded}
         aria-controls="passpilot-mini-panel"
-        className="w-full flex items-center gap-2.5 px-4 py-3 bg-gradient-to-r from-blue-500 to-blue-600 hover:from-blue-600 hover:to-blue-700 transition-colors"
+        className="w-full flex items-center gap-2.5 px-4 py-3 product-toggle product-toggle-pass transition-colors"
       >
         <svg width="28" height="28" viewBox="0 0 64 64" fill="none" className="shrink-0">
           <defs>

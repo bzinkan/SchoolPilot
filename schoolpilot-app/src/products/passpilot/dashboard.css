@@ -1,0 +1,211 @@
+/* Only My Class, Passes and their portalled menus/dialogs opt in. */
+.pp-dashboard {
+  --background: 48 100% 99%;
+  --foreground: 210 52% 19%;
+  --card: 0 0% 100%;
+  --card-foreground: var(--foreground);
+  --popover: var(--card);
+  --popover-foreground: var(--foreground);
+  --primary: 209 68% 34%;
+  --primary-foreground: 0 0% 100%;
+  --muted: 200 39% 93%;
+  --muted-foreground: 206 27% 35%;
+  --border: 201 31% 82%;
+  --input: 203 33% 75%;
+  --accent: 200 52% 91%;
+  --accent-foreground: var(--foreground);
+  --ring: 210 53% 38%;
+  --pp-art: url('/school-day/passpilot-day.svg');
+  --pp-title: #18374f;
+  --pp-selected: #183751;
+  --pp-selected-text: white;
+  --pp-highlight: #dbeef6;
+  --pp-control: white;
+  --pp-rule: #c2d6df;
+  --pp-line: #d0dfe6;
+  --pp-blue: #235886;
+  --pp-mint: #156445;
+  --pp-red: #a44336;
+  --pp-gold: #885007;
+  --pp-plum: #624e8a;
+  --pp-blue-wash: #edf6fc;
+  --pp-rose-wash: #fff0ed;
+  --pp-mint-wash: #f0faf5;
+  --pp-gold-wash: #fff7e1;
+  --pp-slate-wash: #edf3f5;
+  --pp-available: #fbfefc;
+  --pp-active: #f4f9fc;
+  --pp-expired: #fff9eb;
+  --pp-active-line: #c1dae8;
+  --pp-available-line: #bfded2;
+  --pp-late-line: #eacd8c;
+  --pp-late-text: #913e16;
+  --pp-late-badge: #fce3b0;
+  --pp-late-edge: #e3bc6f;
+  --pp-blue-dot: #dcecf7;
+  --pp-mint-dot: #e1f2ea;
+  --pp-gold-dot: #ffedc3;
+  --pp-plum-dot: #ece9f8;
+  --pp-red-dot: #f8e2db;
+  color: var(--school-ink);
+}
+
+.dark .pp-dashboard {
+  --background: 210 50% 12%;
+  --foreground: 204 37% 94%;
+  --card: 208 40% 18%;
+  --card-foreground: 205 37% 95%;
+  --popover: 208 40% 19%;
+  --primary: 202 72% 81%;
+  --primary-foreground: 210 52% 15%;
+  --muted: 205 34% 25%;
+  --muted-foreground: 205 32% 77%;
+  --input: 205 26% 39%;
+  --border: 206 28% 33%;
+  --accent: 205 35% 28%;
+  --ring: 205 61% 68%;
+  --pp-art: url('/school-day/passpilot-night.svg');
+  --pp-title: #fffaf1;
+  --pp-selected: #b7dff0;
+  --pp-selected-text: #122e44;
+  --pp-highlight: #213e56;
+  --pp-control: #20384c;
+  --pp-rule: #45667e;
+  --pp-line: #355063;
+  --pp-blue: #aad6f4;
+  --pp-mint: #96e6c4;
+  --pp-red: #ffb4a8;
+  --pp-gold: #fcd68a;
+  --pp-plum: #d6c1fa;
+  --pp-blue-wash: #1d354a;
+  --pp-rose-wash: #4a2c37;
+  --pp-mint-wash: #163637;
+  --pp-gold-wash: #403629;
+  --pp-slate-wash: #24394a;
+  --pp-available: #1a313e;
+  --pp-active: #1c3549;
+  --pp-expired: #39332d;
+  --pp-active-line: #3f627c;
+  --pp-available-line: #325651;
+  --pp-late-line: #8d673f;
+  --pp-late-text: #ffdfa5;
+  --pp-late-badge: #5b3d27;
+  --pp-late-edge: #926840;
+  --pp-blue-dot: #294d69;
+  --pp-mint-dot: #234b46;
+  --pp-gold-dot: #54412a;
+  --pp-plum-dot: #3e375b;
+  --pp-red-dot: #5a3739;
+}
+
+/* The drawing lives above the controls, and yields its space to lookup. */
+.pp-dashboard.bg-background { background-color: var(--school-paper); }
+.pp-dashboard > header {
+  background-color: var(--school-sky);
+  border-color: var(--pp-rule);
+  box-shadow: inset 0 2px var(--school-amber);
+}
+.pp-dashboard > header h1, .pp-dashboard h2 {
+  font-family: var(--school-book);
+  color: var(--pp-title);
+  font-weight: 700;
+  letter-spacing: -.055em;
+}
+.pp-dashboard > header h1 { letter-spacing: -.07em; }
+.pp-dashboard > header a[href="/classpilot"] { background: var(--school-amber); color: #142f4a; }
+.pp-dashboard > header a[href="/gopilot"] { background: #635192; color: white; }
+.pp-dashboard > header a:hover { filter: brightness(1.08); }
+
+.pp-dashboard .pp-workspace {
+  background: var(--school-paper) linear-gradient(var(--school-sky) 150px, var(--school-paper) 248px) no-repeat;
+}
+.pp-dashboard .pp-workspace:has(> .pp-return[data-open="false"]) {
+  background-image: var(--pp-art), linear-gradient(var(--school-sky) 150px, var(--school-paper) 248px);
+  background-position: right 16% top 5px, 0 0;
+  background-size: min(48vw, 575px) auto, 100% 260px;
+}
+@media (max-width: 1000px) {
+  .pp-dashboard .pp-workspace:has(> .pp-return[data-open="false"]) {
+    background-position: right 3% top 30px, 0 0;
+  }
+}
+@media (max-width: 730px) {
+  .pp-dashboard .pp-workspace:has(> .pp-return[data-open="false"]) {
+    background-position: right 8px top 18px, 0 0;
+    background-size: min(46vw, 100vw - 182px) auto, 100% 255px;
+  }
+}
+.pp-dashboard .pp-return[data-open="false"] { background: transparent; border-color: transparent; }
+.pp-dashboard .pp-return li button { color: var(--pp-blue); background: var(--pp-blue-wash); }
+.pp-dashboard .pp-return-confirm { background: var(--pp-blue-wash); border-color: var(--pp-active-line); }
+.pp-dashboard .pp-managed { color: var(--pp-gold); background: var(--pp-gold-wash); border-color: var(--pp-late-line); }
+.pp-dashboard .underline { text-underline-offset: 3px; }
+
+.pp-dashboard :is(button.bg-background, button[role="combobox"], header button.border, input.border) {
+  background: var(--pp-control);
+  border-color: var(--pp-rule);
+  color: var(--school-ink);
+}
+.pp-dashboard :is(button.bg-background, button[role="combobox"]):enabled:hover { background: var(--pp-blue-wash); }
+.pp-dashboard .pp-account, .pp-dashboard button.bg-primary {
+  background: var(--pp-selected);
+  color: var(--pp-selected-text);
+}
+.pp-dashboard button.bg-primary:enabled:hover { filter: brightness(1.1); }
+.pp-dashboard button.pp-mark-out, .pp-dashboard .pp-return button[aria-expanded], .pp-dashboard .pp-class-tab span {
+  color: #182f46;
+  background: var(--school-amber);
+  border-color: #e6ae33;
+}
+.pp-dashboard .pp-return button[aria-expanded]:hover { background: #ffd367; }
+.pp-dashboard button.pp-cancel { color: var(--pp-red); }
+.pp-dashboard :is(button, a, input):focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
+
+/* Summary counts and student cards */
+.pp-dashboard div.bg-card {
+  border-radius: 10px;
+  border-color: var(--pp-line);
+  box-shadow: 0 2px 4px #163a4a06;
+}
+.pp-dashboard .pp-section-title { font: 700 16px/16px var(--school-book); letter-spacing: -.042em; }
+.pp-dashboard .pp-stat.pp-stat-total { background: var(--pp-blue-wash); color: var(--pp-blue); border-color: var(--pp-active-line); }
+.pp-dashboard .pp-stat.pp-stat-out { background: var(--pp-rose-wash); color: var(--pp-red); border-color: color-mix(in srgb, currentColor 27%, var(--pp-rose-wash)); }
+.pp-dashboard .pp-stat.pp-stat-available { background: var(--pp-mint-wash); color: var(--pp-mint); border-color: var(--pp-available-line); }
+.pp-dashboard .pp-stat :is(p, svg) { color: inherit; }
+.pp-dashboard .pp-stat p.text-lg { font: 700 23px/28px var(--school-book); letter-spacing: -.055em; color: var(--school-ink); }
+.pp-dashboard div.pp-pass { color: var(--school-ink); background: var(--pp-active); border-color: var(--pp-active-line); box-shadow: none; }
+.pp-dashboard .pp-pass[data-overdue="true"] { background: var(--pp-expired); border-color: var(--pp-late-line); box-shadow: inset 4px 0 #eeab27; }
+.pp-dashboard .pp-overdue { color: var(--pp-late-text); background: var(--pp-late-badge); border-color: var(--pp-late-edge); }
+.pp-dashboard .pp-duration { color: var(--school-ink); }
+.pp-dashboard .pp-available { background: var(--pp-available); border-color: var(--pp-available-line); }
+.pp-dashboard .pp-available:is([aria-expanded="true"], :enabled:hover) {
+  background: var(--pp-blue-wash);
+  border-color: var(--pp-blue);
+  box-shadow: inset 3px 0 var(--pp-blue);
+}
+.pp-dashboard .pp-available svg { color: var(--pp-blue); }
+.pp-dashboard :is(.text-green-600, .text-green-700) { color: var(--pp-mint); }
+.pp-dashboard :is(.text-red-600, .text-red-700, .text-pink-600) { color: var(--pp-red); }
+.pp-dashboard :is(.text-blue-500, .text-blue-600, .text-blue-700) { color: var(--pp-blue); }
+.pp-dashboard :is(.text-purple-600, .text-purple-700) { color: var(--pp-plum); }
+.pp-dashboard :is(.text-orange-600, .text-yellow-600, .text-yellow-700) { color: var(--pp-gold); }
+.pp-dashboard .bg-green-100 { background-color: var(--pp-mint-dot); }
+.pp-dashboard :is(.bg-red-100, .bg-red-50, .bg-pink-100) { background-color: var(--pp-red-dot); }
+.pp-dashboard :is(.bg-purple-100, .bg-purple-50) { background-color: var(--pp-plum-dot); }
+.pp-dashboard :is(.bg-yellow-100, .bg-yellow-50, .bg-orange-50) { background-color: var(--pp-gold-dot); }
+.pp-dashboard :is(.bg-blue-100, .bg-blue-50) { background-color: var(--pp-blue-dot); }
+.pp-dashboard .pp-pass .rounded-full.border:not(.pp-overdue) { border-color: transparent; }
+.pp-dashboard .bg-muted\/50 { background: var(--pp-slate-wash); }
+.pp-dashboard button.bg-muted\/50:hover { background: var(--pp-highlight); }
+
+/* Radix surfaces opt in individually, including the menu for each student. */
+.pp-dashboard:is([role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]) {
+  border-color: var(--pp-rule);
+  background: hsl(var(--popover));
+  box-shadow: 0 8px 24px #062a4730;
+}
+.pp-dashboard [role="menuitem"][data-highlighted] { background: var(--pp-highlight); }
+.pp-dashboard [role="menuitem"] svg { color: var(--pp-blue); }
+.pp-dashboard > nav { background: hsl(var(--card)); border-color: var(--pp-line); box-shadow: 0 -3px 12px #1b38530b; }
+.pp-dashboard > nav [aria-current="page"] { color: var(--pp-blue); background: var(--pp-highlight); box-shadow: inset 0 3px var(--pp-blue); }
+.pp-dashboard > nav a:not([aria-current]):hover { background: var(--pp-slate-wash); }

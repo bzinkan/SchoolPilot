@@ -1,0 +1,46 @@
+<svg xmlns:xlink="http://www.w3.org/1999/xlink" xmlns="http://www.w3.org/2000/svg" viewBox="-25 -3 590 173"><defs><g id="fold">
+<path fill="currentColor" d="M-35-21 42-8-14 6Z"/><path fill="currentColor" d="M-14 6 42-8-20 21Z"/><path fill="#143356" opacity=".32" d="M-14 6 42-8-20 21Z"/><path fill="currentColor" d="M-10 11 42-8-1 29Z"/><path fill="#fff" opacity=".26" d="M-10 11 42-8-1 29Z"/><path fill="#182c46" opacity=".65" d="M-10 11-20 21-8 16Z"/><path fill="none" stroke="white" stroke-opacity=".72" stroke-width="1.25" d="M-14 6 41-8-10 11"/>
+</g><g id="books">
+<g transform="translate(0 36)"><path d="M104 0H8a9 9 0 0 0 0 18h96z" fill="#da6245"/><path d="M102 3H15a6 6 0 0 0 0 12h87z" fill="#fff2ce"/><path d="M14 8h71m-25 3h41" stroke="#dfc598" stroke-width="1"/></g><g transform="translate(9 18)"><path d="M104 0H8a9 9 0 0 0 0 18h96z" fill="#158477"/><path d="M102 3H15a6 6 0 0 0 0 12h87z" fill="#fff2ce"/><path d="M14 8h71m-25 3h41" stroke="#dfc598" stroke-width="1"/></g><g transform="translate(-4 0)"><path d="M104 0H8a9 9 0 0 0 0 18h96z" fill="#f4b52b"/><path d="M102 3H15a6 6 0 0 0 0 12h87z" fill="#fff2ce"/><path d="M14 8h71m-25 3h41" stroke="#dfc598" stroke-width="1"/></g>
+</g>
+<g id="apple"><path fill="#dd513a" d="M25 6C-6-10-7 27 11 40Q17 44 25 40C36 44 43 40 49 23 56 2 38-3 25 6"/>
+<path fill="#b93835" d="M39 2C58 2 49 45 30 41L20 40Q43 28 39 2"/><path d="M24 9q3-12-5-17" stroke="#684331" stroke-width="3" fill="none"/><path fill="#258166" d="M25 1Q26-16 43-11Q39-1 25 1"/><path d="M9 17q0-5 5-7" stroke="#ffa783" stroke-width="4" fill="none" stroke-linecap="round"/></g>
+<g id="globe">
+<path d="M75 10A58 58 0 1 0 94 90" fill="none" stroke="#285171" stroke-width="5"/>
+<path d="M48 108v16" stroke="#193b54" stroke-width="8"/><path fill="#274965" d="M16 131q0-11 31-11t33 11z"/>
+<g transform="rotate(22 52 55)">
+<path d="M52 -2v116" stroke="#254763" stroke-width="4"/><circle cx="52" cy="55" r="49" fill="#4c9cc7"/>
+<path fill="#8ac66f" d="M16 22Q34 1 62 7L58 16 42 16 48 26 34 35 24 35 24 46 32 50 37 62 27 54 19 45 19 36Z M34 58 46 54 58 62 64 69 52 82 48 96 42 96 37 78 29 72Z M78 14 88 26 82 35 86 40 95 43 100 63 93 69 95 77 87 85 77 80 70 60 75 51 67 42 72 35 64 30 71 24Z"/>
+<g fill="none" stroke="#e4f4f4" stroke-width="1" opacity=".6"><ellipse cx="52" cy="55" rx="24" ry="49"/><path d="M52 6v98M3 55h98M11 29q40 9 82 0M11 81q42-9 82 0"/></g>
+<path fill="#1b5680" opacity=".18" d="M70 10A49 49 0 0 1 17 89Q92 92 70 10"/>
+</g></g>
+<g id="pencils">
+<path d="M11 57 0 2m38 54L43-9" stroke="#e65143" stroke-width="7"/><path d="M24 55 34 5M18 62 10 12" stroke="#f4b520" stroke-width="7"/><path d="M7 52 23 0m10 48L51 8" stroke="#235072" stroke-width="6"/>
+<path fill="#eeac23" d="M1 37h47l-6 48H6Z"/><path d="M2 38h47l-2 8H4z" fill="#ffcd43"/><path d="M30 46h17L42 85H24Z" fill="#dc8c23"/>
+</g>
+<g id="cloud"><path d="M0 25q4-11 20-10Q25 0 45 7q17-28 41-1Q110-3 115 16q19-3 21 9z" fill="#fff"/></g><g id="locker">
+<rect width="54" height="119" rx="3" fill="currentColor"/>
+<path d="M3 116V3h48" fill="none" stroke="#fff" opacity=".6" stroke-width="2"/><path d="M53 1v116H2" fill="none" stroke="#1e3d58" opacity=".45" stroke-width="3"/>
+<path d="M15 13h24m-24 6h24m-24 6h24m-24 72h24m-24 6h24m-24 6h24" stroke="#1c4156" stroke-width="2.5" opacity=".55" stroke-linecap="round"/>
+<rect x="36" y="44" width="11" height="27" rx="2" fill="#f3f4dc"/><path d="M42 49v14" stroke="#324b5f" stroke-width="3" stroke-linecap="round"/><circle cx="42" cy="65" r="4" fill="#244761"/>
+</g>
+<g id="pass">
+<path d="M29 15 0-34 12-41 34 5 50-39 61-36 39 15" fill="#2259ad"/><rect y="12" width="71" height="88" rx="8" fill="#25599c"/><rect x="4" y="16" width="63" height="79" rx="5" fill="#fffdf7"/>
+<rect x="23" y="19" width="24" height="6" rx="3" fill="#295990"/><rect x="30" y="6" width="10" height="17" fill="#fec338"/>
+<g font-family="Rockwell,Georgia" font-size="15" text-anchor="middle" font-weight="bold" fill="#1b3757"><text x="35" y="48">HALL</text><text x="35" y="66">PASS</text></g>
+<path d="M14 77h43m-43 5h29" stroke="#92b4d9" stroke-width="2"/>
+</g>
+
+<g id="hall">
+<circle cx="274" cy="79" r="64" fill="#ffdc6c"/><use xlink:href="#cloud" transform="translate(128 68) scale(.9)"/><use xlink:href="#cloud" transform="translate(410 28) scale(.88)"/>
+<path d="M149 146h399m-352 8h163m98 0h65" stroke="#97babe" stroke-width="2"/>
+<use xlink:href="#locker" transform="translate(251 25)" color="#4181bb"/><use xlink:href="#locker" transform="translate(305 25)" color="#579bcb"/><use xlink:href="#locker" transform="translate(359 25)" color="#78b9cf"/><use xlink:href="#locker" transform="translate(413 25)" color="#4381b9"/>
+<path d="M248 23H469M249 144H469" stroke="#234d6f" stroke-width="5"/>
+<path d="M309 28h50v112h-50z" fill="#193b5a"/>
+<path d="M315 99h37" stroke="#ffc435" stroke-width="13"/><path d="M310 108h47" stroke="#efead5" stroke-width="5"/>
+<use xlink:href="#pass" transform="translate(311 54) rotate(12) scale(.81)"/>
+<use xlink:href="#books" transform="translate(399 101) scale(.82)"/><use xlink:href="#apple" transform="translate(452 69) scale(.8)"/>
+<use xlink:href="#pencils" transform="translate(196 79) scale(.77)"/>
+</g>
+
+</defs><use xlink:href="#hall"/><g color="#efad10"><path d="M-14 91C54 111 70 21 32 36S24 107 130 43" stroke="#e0a116" stroke-linecap="round" stroke-width="2.4" stroke-dasharray="6 8" fill="none"/><use xlink:href="#fold" transform="translate(149 34) rotate(-13) scale(.92)"/></g></svg>

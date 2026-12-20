@@ -1255,7 +1255,7 @@ function TeachingToolsContent({ currentUser, logout, school }) {
             <Card data-testid="appearance-color-mode">
               <CardHeader>
                 <CardTitle>Light and dark mode</CardTitle>
-                <CardDescription>Choose your preferred mode. A dashboard theme keeps its own look while it is on; your preference returns when the dashboard uses Plain, no theme.</CardDescription>
+                <CardDescription>Your choice applies to every dashboard theme, including your own backgrounds. This browser remembers your preference.</CardDescription>
               </CardHeader>
               <CardContent className="flex flex-wrap items-center gap-3">
                 <ThemeToggle />

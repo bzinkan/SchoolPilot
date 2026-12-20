@@ -75,7 +75,7 @@ export default function GoPilotMiniView() {
       {/* Branded Header */}
       <button
         onClick={() => setExpanded(!expanded)}
-        className="w-full flex items-center gap-2.5 px-4 py-3 bg-gradient-to-r from-indigo-500 to-purple-600 hover:from-indigo-600 hover:to-purple-700 transition-colors"
+        className="w-full flex items-center gap-2.5 px-4 py-3 product-toggle product-toggle-go transition-colors"
       >
         <svg width="28" height="28" viewBox="0 0 64 64" fill="none" className="shrink-0">
           <rect width="64" height="64" rx="12" fill="#6366f1" />

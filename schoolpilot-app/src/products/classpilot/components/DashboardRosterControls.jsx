@@ -35,7 +35,7 @@ export function RosterStatusCards({ sort, onSort, counts, available, known, brow
       return <button key={card.kind} type="button" title={title} aria-pressed={pressed}
         onClick={() => onSort(pressed ? null : card.kind)}
         disabled={available || (!pressed && (!known || counts[card.kind] === 0))}
-        data-testid={'button-sort-' + card.id}
+        data-stat={card.id} data-testid={'button-sort-' + card.id}
         className={'chrome-stat flex min-w-0 items-center gap-2 rounded-xl border p-3 text-left transition-colors sm:gap-4 sm:p-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-default aria-pressed:ring-2 ' + card.background}>
         <span className={'flex h-9 w-9 shrink-0 items-center justify-center rounded-xl sm:h-12 sm:w-12 ' + card.color}>
           <Icon aria-hidden="true" className="h-5 w-5 sm:h-6 sm:w-6" />

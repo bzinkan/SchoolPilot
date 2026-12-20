@@ -156,14 +156,43 @@ const cases = [
     persona: personas.anonymous,
     assertion: async (page) => {
       await page
-        .getByRole('heading', { name: /School management tools that work together/ })
+        .getByRole('heading', { level: 1, name: 'From the first bell to the pickup line.' })
         .waitFor({ state: 'visible' });
+      await page.getByRole('link', { name: 'Sign in', exact: true }).waitFor();
+      const products = page.getByRole('region', { name: 'A day with SchoolPilot' });
+      assert.deepEqual(
+        await products.getByRole('link').evaluateAll(links => links.map(link => link.pathname)),
+        ['/products/classpilot', '/products/passpilot', '/products/gopilot']
+      );
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      const play = page.getByRole('button', { name: 'Play airplanes' });
+      await play.click();
+      await page.getByRole('button', { name: 'Pause airplanes' }).press('Enter');
+      await play.waitFor();
+      await page.waitForFunction(() => document.querySelector('svg.sd-scene')?.animationsPaused());
       const footer = page.locator('footer');
       await footer.getByRole('link', { name: 'Privacy', exact: true }).waitFor();
       assert.equal(await footer.locator('a[href="/ai-transparency"]').count(), 0);
     },
     surface: 'public homepage for signed-out visitors',
   },
+  ...['classpilot', 'passpilot', 'gopilot'].map(product => ({
+    requestedPath: '/products/' + product,
+    expectedPath: '/products/' + product,
+    persona: personas.anonymous,
+    assertion: async page => {
+      const preview = page.locator('img[src="/previews/' + product + '.webp"]');
+      await preview.waitFor();
+      await preview.evaluate(image => image.decode());
+      assert.equal(await preview.evaluate(image => image.naturalWidth), 1440);
+      if (product === 'classpilot') {
+        const roster = page.locator('img[src="/previews/classpilot-roster.webp"]');
+        await roster.scrollIntoViewIfNeeded();
+        await roster.evaluate(image => image.decode());
+      }
+    },
+    surface: 'public ' + product + ' dashboard preview',
+  })),
   {
     requestedPath: '/ai-transparency',
     expectedPath: '/privacy',
@@ -191,7 +220,7 @@ const cases = [
     persona: personas.unlicensedTeacher,
     assertion: async (page) => {
       await page
-        .getByRole('heading', { name: /School management tools that work together/ })
+        .getByRole('heading', { level: 1, name: 'From the first bell to the pickup line.' })
         .waitFor({ state: 'visible' });
     },
     surface: 'homepage fallback for authenticated user without a licensed dashboard',

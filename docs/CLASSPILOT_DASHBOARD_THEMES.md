@@ -1,5 +1,12 @@
 # ClassPilot Dashboard Themes — Implementation Plan
 
+> **Web dashboard update (2026-12-20)**
+> The browser's light or dark setting now applies to the plain dashboard,
+> all seasonal presets and uploaded pictures. The sun or moon button in
+> Teaching tools → Appearance stays available. This supersedes the original
+> mode override proposed below. The theme still follows the same teacher,
+> school, calendar and kiosk rules.
+
 > **Teacher default update (2026-11-20):** The historical default and `null`
 > semantics described below have changed. With teacher themes enabled and no
 > school lock, a missing or null personal preference now defaults to the

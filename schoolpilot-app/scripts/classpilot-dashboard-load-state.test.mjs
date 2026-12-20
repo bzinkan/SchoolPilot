@@ -9041,11 +9041,11 @@ test('Windows browsers: Observe can choose a source but exposes no browser comma
 });
 
 
-test('a dashboard theme repaints only the chrome, pauses dark mode and leaves every tile identical', { timeout: 120_000 }, async context => {
+test('a dashboard theme repaints only the chrome, respects the chosen mode and preserves classroom controls', { timeout: 120_000 }, async context => {
   const { browser, baseURL } = await assignedTestingBrowser(context);
-  const measure = async (teacherPreferences) => {
+  const measure = async (teacherPreferences, mode = 'dark') => {
     const page = await browser.newPage({ viewport: { width: 1360, height: 900 } });
-    await page.addInitScript(() => localStorage.setItem('sp_theme', 'dark'));
+    await page.addInitScript(value => localStorage.setItem('sp_theme', value), mode);
     await page.clock.install({ time: new Date('2026-09-15T13:11:30Z') });
     const harness = await configureDashboard(page, { aggregate: aggregateController({ scoped: success(offlineTestingRoster()) }),
       userRole: 'teacher', acknowledgeSessionSubscriptions: true,
@@ -9055,19 +9055,23 @@ test('a dashboard theme repaints only the chrome, pauses dark mode and leaves ev
     await page.getByTestId('card-student-offline-test-22').waitFor();
     if (teacherPreferences?.dashboardThemesEnabled && teacherPreferences.effectiveDashboardTheme) {
       await page.locator('[data-theme]').waitFor();
-      // The override lands on the provider's next commit; wait for that end state rather than a timer.
-      await page.waitForFunction(() => !document.documentElement.classList.contains('dark'), null, { timeout: 10_000 });
     } else if (teacherPreferences?.dashboardThemesEnabled) {
-      // A plain choice: the preference has loaded and nothing themed appears.
       await page.getByTestId('button-dashboard-account').waitFor({ state: 'attached' });
-      await page.waitForFunction(() => document.documentElement.classList.contains('dark') && !document.querySelector('[data-theme]'), null, { timeout: 10_000 });
+      assert.equal(await page.locator('[data-theme]').count(), 0);
     }
+    await page.locator('html.' + mode).waitFor({ state: 'attached' });
+    await page.evaluate(() => document.fonts.ready);
+    assert.equal(await page.evaluate(() => localStorage.getItem('sp_theme')), mode, 'loading a theme preserves the saved browser mode');
     const tiles = await page.locator('[data-testid^="card-student-"]').evaluateAll(nodes => nodes.map(node => {
       const box = node.getBoundingClientRect();
       return { id: node.dataset.testid, x: Math.round(box.x), y: Math.round(box.y), width: Math.round(box.width), height: Math.round(box.height), text: node.innerText };
     }));
     const document_ = await page.evaluate(() => ({
       dark: document.documentElement.classList.contains('dark'),
+      titleColor: getComputedStyle(document.querySelector('.dashboard-activity-title')).color,
+      consoleMode: getComputedStyle(document.querySelector('.classpilot-dashboard-header')).colorScheme,
+      fittedImage: document.querySelector('[data-image-fit="contain"]')
+        ? getComputedStyle(document.querySelector('[data-image-fit="contain"]'), '::after').backgroundSize : null,
       theme: document.querySelector('[data-theme]')?.dataset.theme ?? null,
       ornaments: document.querySelectorAll('.tile-ornament').length,
       pageImage: document.querySelector('[data-theme]')?.style.getPropertyValue('--page-image') ?? '',
@@ -9095,20 +9099,23 @@ test('a dashboard theme repaints only the chrome, pauses dark mode and leaves ev
       palette: header.querySelectorAll('[data-testid="button-dashboard-theme"]').length,
       mode: header.querySelectorAll('[data-testid="button-theme-toggle"]').length,
     }));
+    assert.deepEqual(harness.commandPosts, []);
     assert.deepEqual(harness.pageErrors, []);
     await page.close();
     return { tiles, document: document_, headerUtilities };
   };
   const plain = await measure(null);
   const theme = { kind: 'preset', preset: 'halloween' };
-  const themed = await measure({ schoolId: SCHOOL_ID, revision: 3, maxTabsPerStudent: null, schoolMaxTabsPerStudent: null, effectiveMaxTabsPerStudent: null,
-    dashboardTheme: theme, effectiveDashboardTheme: theme, dashboardThemesEnabled: true, dashboardThemeUploadsEnabled: false });
+  const personal = value => ({ schoolId: SCHOOL_ID, revision: 3, maxTabsPerStudent: null, schoolMaxTabsPerStudent: null, effectiveMaxTabsPerStudent: null,
+    dashboardTheme: value, effectiveDashboardTheme: value, dashboardThemesEnabled: true, dashboardThemeUploadsEnabled: value.kind === 'image' });
+  const themed = await measure(personal(theme));
   assert.equal(plain.document.theme, null);
+  assert.notEqual(plain.document.consoleMode, 'light', 'homepage color scheme must stay out of the dark dashboard');
   assert.equal(plain.document.dark, true, 'dark mode applies when no theme is set');
   assert.deepEqual(plain.headerUtilities, { palette: 0, mode: 0 });
   assert.equal(plain.document.ornaments, 0);
   assert.equal(themed.document.theme, 'halloween');
-  assert.equal(themed.document.dark, false, 'an active theme pauses dark mode without touching the stored preference');
+  assert.equal(themed.document.dark, true, 'an active theme honors the saved dark mode');
   assert.deepEqual(themed.headerUtilities, { palette: 0, mode: 0 }, 'appearance controls live in Teaching tools');
   assert.equal(themed.document.leaked, 0, 'the theme attribute lives on the dashboard root, never on html or body');
   assert.ok(themed.tiles.length > 0);
@@ -9123,16 +9130,31 @@ test('a dashboard theme repaints only the chrome, pauses dark mode and leaves ev
   assert.deepEqual(themed.tiles.map(geometry), plain.tiles.map(geometry), 'tile geometry is identical with and without a theme');
   assert.deepEqual(themed.tiles.map(tile => tile.text), plain.tiles.map(tile => tile.text), 'tile copy, badges and status labels are identical');
   const image = { kind: 'image', imageAssetId: '11111111-1111-4111-8111-aaaaaaaaaaaa', fit: 'contain' };
-  const uploaded = await measure({ schoolId: SCHOOL_ID, revision: 4, maxTabsPerStudent: null, schoolMaxTabsPerStudent: null, effectiveMaxTabsPerStudent: null,
-    dashboardTheme: image, effectiveDashboardTheme: image, dashboardThemesEnabled: true, dashboardThemeUploadsEnabled: true });
+  const uploaded = await measure(personal(image));
   assert.equal(uploaded.document.theme, 'image', 'an uploaded background uses the neutral image look');
   assert.equal(uploaded.document.headerOrnaments, 0, 'an uploaded background gets no preset mark');
   assert.match(uploaded.document.pageImage, /\/api\/classpilot\/teacher\/theme-asset\/11111111-1111-4111-8111-aaaaaaaaaaaa\/content\?schoolId=/, 'the background is fetched through the authenticated asset route with the school in the query');
   assert.deepEqual(uploaded.tiles.map(geometry), plain.tiles.map(geometry), 'an uploaded background changes no tile geometry either');
+  assert.equal(uploaded.document.fittedImage, 'contain', 'the sharp layer preserves the whole picture over the blurred copy');
   assert.equal(uploaded.document.imageFit, 'contain', 'the fit choice rides on the themed root');
   assert.equal(uploaded.document.underlay, 'fixed', 'fit draws the blurred copy on a fixed layer behind the page');
   assert.equal(uploaded.document.headerHeight, plain.document.headerHeight);
   assert.equal(themed.document.notice, 0, 'a teacher\'s own choice draws no notice');
+  // Compare a theme with itself so existing per-ornament grid clearances are preserved.
+  const christmas = { kind: 'preset', preset: 'christmas' };
+  for (const [choice, dark] of [[theme, themed], [christmas, await measure(personal(christmas))], [image, uploaded]]) {
+    const light = await measure(personal(choice), 'light');
+    assert.equal(light.document.dark, false);
+    assert.equal(dark.document.dark, true);
+    assert.equal(light.document.theme, choice.preset || 'image');
+    assert.equal(dark.document.theme, light.document.theme);
+    assert.equal(light.document.pageImage, dark.document.pageImage);
+    assert.equal(light.document.imageFit, dark.document.imageFit);
+    assert.equal(light.document.ornaments, dark.document.ornaments);
+    assert.equal(light.document.headerHeight, dark.document.headerHeight);
+    assert.notEqual(light.document.titleColor, dark.document.titleColor, 'the mode changes the rendered classroom controls');
+    assert.deepEqual(light.tiles, dark.tiles, 'the mode never changes the visible roster, tile layout or labels');
+  }
   // The school calendar chose the theme: the one-time notice shows, fixed to the viewport, and nothing moves.
   const schoolTheme = { kind: 'preset', preset: 'halloween', source: 'school' };
   const calendar = { autoCalendar: true, holidays: ['halloween', 'thanksgiving', 'valentines', 'st-patricks'], leadDays: 10, starts: {}, signInGateTheme: true };
@@ -9162,7 +9184,7 @@ test('a dashboard theme repaints only the chrome, pauses dark mode and leaves ev
   assert.equal(lockedPlain.document.theme, null, 'the school lock suppresses a personal theme');
   assert.equal(lockedPlain.document.dark, true);
   assert.equal(lockedPlain.document.notice, 0);
-  // Plain is the teacher's deliberate nothing: no theme, stored dark mode back, no notice.
+  // Plain keeps the stored mode and shows no seasonal artwork or notice.
   const none = await measure({ schoolId: SCHOOL_ID, revision: 5, maxTabsPerStudent: null, schoolMaxTabsPerStudent: null, effectiveMaxTabsPerStudent: null,
     dashboardTheme: { kind: 'none' }, effectiveDashboardTheme: null, schoolTheme, schoolCalendar: calendar, dashboardThemesEnabled: true, dashboardThemeUploadsEnabled: false });
   assert.equal(none.document.theme, null);
@@ -9450,13 +9472,27 @@ test('licensed product sidebars follow the complete header and keep their first 
     { name: 'PassPilot', passPilot: true, goPilot: false },
     { name: 'GoPilot', passPilot: false, goPilot: true },
     { name: 'both products', passPilot: true, goPilot: true },
+    { name: 'active class light', passPilot: true, goPilot: true, preset: 'halloween', mode: 'light' },
+    { name: 'active class dark', passPilot: true, goPilot: true, preset: 'christmas', mode: 'dark' },
   ];
   for (const variant of variants) {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     await page.clock.install({ time: new Date('2026-09-15T13:11:30Z') });
-    const authentication = authResponse();
+    const live = variant.preset ? { ...teachingSession(), startTime: '2026-09-15T13:10:00Z', rosterSnapshotCompletedAt: '2026-09-15T13:10:00Z' } : null;
+    const userRole = live ? 'teacher' : 'admin';
+    const authentication = authResponse(userRole);
     authentication.licenses = { classPilot: true, passPilot: variant.passPilot, goPilot: variant.goPilot };
-    const harness = await configureDashboard(page, { authentication, aggregate: aggregateController(), activeSession: null, allSessions: [] });
+    const theme = { kind: 'preset', preset: variant.preset };
+    if (live) await page.addInitScript(mode => {
+      if (!localStorage.getItem('sp_theme')) localStorage.setItem('sp_theme', mode);
+    }, variant.mode);
+    const harness = await configureDashboard(page, {
+      authentication, userRole, aggregate: aggregateController({ scoped: success(live
+        ? [student({ lastSeenAt: '2026-09-15T13:11:30Z', realtimeObservedAt: '2026-09-15T13:11:30Z' })]
+        : []) }),
+      activeSession: live, allSessions: live ? [live] : [], acknowledgeSessionSubscriptions: Boolean(live),
+      teacherPreferences: live ? { schoolId: SCHOOL_ID, revision: 1, dashboardTheme: theme, effectiveDashboardTheme: theme, dashboardThemesEnabled: true } : null,
+    });
     const productWrites = [];
     await page.route('**/api/passpilot/**', async route => {
       const request = route.request(), url = new URL(request.url());
@@ -9482,17 +9518,26 @@ test('licensed product sidebars follow the complete header and keep their first 
     const content = page.getByTestId('classpilot-sidebar-content');
     const toggle = page.getByTestId('button-classpilot-sidebar');
     await panel.waitFor();
+    const waitForClass = async () => {
+      await page.locator('html.' + variant.mode + ' [data-theme="' + variant.preset + '"]').waitFor();
+      await page.getByTestId('card-student-' + STUDENT_ID).waitFor();
+      assert.equal(await page.evaluate(() => localStorage.getItem('sp_theme')), variant.mode);
+      await page.getByTestId('button-end-session').waitFor();
+    };
+    if (live) await waitForClass();
     const productHeading = content.getByRole('button', { name: variant.passPilot ? /^PassPilot/ : /^GoPilot/ });
     await productHeading.waitFor();
     if (variant.passPilot) {
       await page.getByLabel('Select PassPilot class').selectOption('pass-class-a');
       await content.getByText('Pass student 5', { exact: true }).waitFor();
+      await content.getByRole('button', { name: 'Send to Kiosk' }).waitFor();
     }
     if (variant.goPilot) await content.getByText('Dismissed', { exact: true }).waitFor();
     const geometry = () => page.evaluate(() => ({
       navigation: document.querySelector('[data-class-tools-navigation]').getBoundingClientRect().toJSON(),
       panel: document.querySelector('[data-testid="classpilot-sidebar"]').getBoundingClientRect().toJSON(),
       toggle: document.querySelector('[data-testid="button-classpilot-sidebar"]').getBoundingClientRect().toJSON(),
+      mainLeft: document.querySelector('main').getBoundingClientRect().left,
       viewportHeight: innerHeight,
     }));
     const hitTest = locator => locator.evaluate(element => {
@@ -9513,6 +9558,8 @@ test('licensed product sidebars follow the complete header and keep their first 
         throw error;
       }
       const layout = await geometry();
+      assert.equal(layout.panel.width, 320);
+      assert.equal(layout.mainLeft, layout.panel.right, 'the class begins at the edge of the sidebar');
       assert.ok(Math.abs(layout.panel.bottom - layout.viewportHeight) <= 1, `${variant.name}/${label}: the panel ends at the viewport bottom`);
       assert.equal(await hitTest(toggle), true, `${variant.name}/${label}: the toggle is not covered`);
       assert.equal(await hitTest(productHeading), true, `${variant.name}/${label}: the first product heading is not covered`);
@@ -9553,16 +9600,34 @@ test('licensed product sidebars follow the complete header and keep their first 
     assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
     assert.equal(await page.getByLabel('Select PassPilot class').count(), 0, 'Collapsed mini views are unmounted');
     assert.equal(await panel.getByRole('button').count(), 0, 'A collapsed sidebar has no hidden product controls');
+    if (live) {
+      await page.reload();
+      await waitForClass();
+      assert.equal(await toggle.getAttribute('aria-expanded'), 'false', 'the sidebar stays collapsed on reload');
+      assert.equal(await content.count(), 0);
+      assert.equal((await geometry()).mainLeft, 0, 'a collapsed sidebar reserves no width');
+      await toggle.focus();
+    }
     await page.keyboard.press('Space');
     await content.waitFor();
-    await waitUntil(() => panel.evaluate(element => element.getBoundingClientRect().width >= 319), 'The expanded panel finishes its width transition');
+    await waitUntil(() => panel.evaluate(element => element.getBoundingClientRect().width === 320), 'The expanded panel finishes its width transition');
     assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
     assert.equal(await toggle.getAttribute('aria-controls'), await panel.getAttribute('id'));
     await assertClearance('keyboard reopened');
+    if (live) {
+      await page.reload();
+      await waitForClass();
+      await content.getByText('Pass student 5', { exact: true }).waitFor();
+      await content.getByText('Dismissed', { exact: true }).waitFor();
+      assert.equal(await page.getByLabel('Select PassPilot class').inputValue(), 'pass-class-a');
+      assert.equal(await toggle.getAttribute('aria-expanded'), 'true', 'the sidebar stays expanded on reload');
+      await assertClearance('active class after reload');
+    }
     for (const viewport of [{ width: 1023, height: 900 }, { width: 960, height: 540 }]) {
       // 960 CSS pixels also models a 1920px desktop at real browser 200% zoom.
       await page.setViewportSize(viewport);
       await panel.waitFor({ state: 'hidden' }); await toggle.waitFor({ state: 'hidden' });
+      assert.equal((await geometry()).mainLeft, 0, 'a narrow viewport reserves no sidebar width');
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     }
     assert.deepEqual(productWrites, [], 'Layout and collapse controls never create product activity');
