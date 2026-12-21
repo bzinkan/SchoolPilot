@@ -112,7 +112,7 @@
   font: 700 17px/21px var(--school-book);
   letter-spacing: -.046em;
 }
-.classpilot-console :is(.dashboard-account-trigger,.dashboard-header-navigation a):hover { background: var(--cp-hover); }
+.classpilot-console .dashboard-header-navigation a:hover { background: var(--cp-hover); }
 .classpilot-console .dashboard-header-navigation a,
 .classpilot-console .dashboard-class-actions [data-testid="button-class-actions"] { background-color: var(--cp-card); }
 .classpilot-console .dashboard-class-actions [data-testid="button-class-actions"]:hover { background-color: var(--cp-hover); }

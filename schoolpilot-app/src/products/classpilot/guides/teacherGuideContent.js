@@ -37,7 +37,7 @@ export const teacherGuideTopics = [
     id: "dashboard-theme",
     phase: "Prepare",
     title: "Choose a dashboard theme",
-    summary: "Choose a personal dashboard look when your school's appearance policy allows it.",
+    summary: "Your dashboard follows the school theme until you choose your own. If the school has no theme and its automatic calendar is off, your dashboard starts plain.",
     keywords: ["theme", "appearance", "background", "holiday", "season", "halloween", "christmas", "upload", "kiosk", "dark mode", "calendar", "plain", "automatic"],
     role: "Teacher or administrator; school policy controls available choices",
     route: "/classpilot/my-settings?section=appearance",
@@ -47,7 +47,7 @@ export const teacherGuideTopics = [
       { title: "Choose a look and save", body: "Choose Follow the school calendar, a preloaded theme, or Plain, no theme, then Save theme. The school calendar follows the school's holiday and season choices. A personal theme changes your dashboard, not your colleagues' dashboards or classroom browser controls." },
       { title: "Use your own calendar", body: "For automatic personal changes, enable Follow the calendar: switch themes automatically by holiday and season. This uses the personal holiday calendar; Include Advent (Catholic calendar) is a separate choice. Save theme to keep the setting." },
       { title: "Upload a background when allowed", body: "Choose Upload image for a PNG, JPG or WebP. Your backgrounds shows the library limit and lets you remove an image to make room. Choose the uploaded background, then Fill the page, Fit the whole picture, or Tile, and Save theme. An upload is not selected permanently until you save." },
-      { title: "Check mode and kiosk choices", body: "Use the sun or moon button in Appearance to choose light or dark mode for this browser. Your choice works with every dashboard theme and uploaded background. Student status colors and controls keep their meaning. If you use a class-bound PassPilot kiosk, Show my theme on the PassPilot kiosk while it is bound to my class controls whether the theme also appears there." },
+      { title: "Check mode and kiosk choices", body: "Use the moon or sun beside your dashboard account menu or in Appearance to switch between dark and light mode for this browser. Your choice works with every dashboard theme and uploaded background. Student status colors and controls keep their meaning. If you use a class-bound PassPilot kiosk, Show my theme on the PassPilot kiosk while it is bound to my class controls whether the theme also appears there." },
     ],
   },
   {

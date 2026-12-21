@@ -20,8 +20,12 @@ const resolve = (inputs: Partial<Parameters<typeof resolveKioskTheme>[0]>) =>
   resolveKioskTheme({ appearance: appearance(), teacher: null, timeZone: "America/New_York", now: NOW, enabled: true, storeConfigured: true, ...inputs });
 
 describe("PassPilot kiosk theme resolution", () => {
-  it("defaults a bound teacher with no preference to the Advent calendar, leaving unbound kiosks on the school calendar", () => {
-    assert.deepEqual(resolve({ teacher: teacher({}), now: DEC_10 }), { kind: "preset", preset: "advent" });
+  it("follows the school when the bound teacher has no preference, including a plain school at Christmas", () => {
+    const plain = appearance({ autoCalendar: false, calendarHolidays: ["christmas", "advent"] });
+    assert.equal(resolve({ teacher: teacher({}), now: DEC_20, appearance: plain }), null);
+    assert.deepEqual(resolve({ teacher: teacher({ dashboardTheme: { kind: "preset", preset: "advent", calendar: true } }),
+      now: DEC_20, appearance: plain }), { kind: "preset", preset: "christmas" }, "a saved personal calendar still applies");
+    assert.deepEqual(resolve({ teacher: teacher({}), now: DEC_10 }), { kind: "preset", preset: "winter" });
     assert.deepEqual(resolve({ now: DEC_10 }), { kind: "preset", preset: "winter" });
     assert.deepEqual(resolve({ teacher: teacher({ dashboardTheme: { kind: "school" } }), now: DEC_10 }), { kind: "preset", preset: "winter" });
     assert.deepEqual(resolve({ teacher: teacher({}), now: DEC_10, appearance: appearance({ lockToSchoolTheme: true }) }), { kind: "preset", preset: "winter" });

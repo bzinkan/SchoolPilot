@@ -105,8 +105,8 @@ export async function preferenceDto(executor: Executor, scope: SettingsActor) {
   const appearance = readSchoolAppearance(school?.appearance);
   const themesEnabled = dashboardThemesEnabled() && appearance.teacherThemesEnabled;
   const uploadsEnabled = themesEnabled && appearance.teacherUploadsEnabled && themeAssetStoreConfigured();
-  // Null legacy rows and missing rows are indistinguishable. They use the new
-  // personal default, except while the school lock is on or teacher themes are disabled.
+  // Missing and null preferences follow the school without saving a choice.
+  // Keep explicit choices intact, even while a school lock overrides them.
   const dashboardThemeDefaulted = own?.dashboardTheme == null && themesEnabled && !appearance.lockToSchoolTheme;
   const dashboardTheme = own?.dashboardTheme ?? (dashboardThemeDefaulted ? DEFAULT_TEACHER_DASHBOARD_THEME : null);
   const library = readyLibrary(own?.dashboardThemeAssets);

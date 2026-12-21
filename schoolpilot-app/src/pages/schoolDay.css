@@ -53,7 +53,7 @@
 }
 
 .sd-intro { z-index: 1; }
-.sd-hero h1 { font-size: min(4.5vw, 63px); line-height: 1.035; }
+.sd-hero h1 { font-size: min(3.32vw, 46px); line-height: 1.1; text-wrap: balance; }
 .sd-hero p { font-size: clamp(17px, 1.46vw, 21px); color: #304c63; line-height: 1.55; margin-top: 21px; max-width: 23em; text-wrap: pretty; }
 .sd-scene { width: 108%; max-width: none; margin: -9px -4% 0; pointer-events: none; overflow: hidden; }
 
@@ -131,7 +131,7 @@
   .sd-head { gap: 24px; }
   .sd-head nav { font-size: 15px; gap: 19px; }
   .sd-hero { padding: 15px 0 30px; }
-  .sd-hero h1 { font-size: 4.65vw; }
+  .sd-hero h1 { font-size: 3.5vw; }
   .sd-hero p { font-size: 17px; }
   .sd-scene { margin: 0 -3%; width: 106%; }
   .sd-motion { right: -2.5%; bottom: 10px; }
@@ -162,7 +162,7 @@
   .sd-head nav { grid-column: 1/-1; grid-row: 2; margin: 0; justify-content: space-around; flex-wrap: wrap; border-top: 1px solid #17364c26; padding-top: 5px; font-size: 15px; }
   .sd-head .sd-solid { grid-row: 1; grid-column: 2; }
   .sd-hero { grid-template-columns: minmax(0, 1fr); padding: 28px 0 20px; text-align: center; }
-  .sd-hero h1 { font-size: min(9.65vw, 57px); }
+  .sd-hero h1 { font-size: min(7.75vw, 48px); }
   .sd-hero p { max-width: 26em; margin: 13px auto 0; line-height: 1.45; text-wrap: balance; }
   .sd-scene { width: 101%; margin: 3px auto 0; max-width: 500px; }
   .sd-motion { bottom: 4px; right: -3.1%; width: 32px; height: 32px; }

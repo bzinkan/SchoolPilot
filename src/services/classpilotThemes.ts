@@ -24,11 +24,11 @@ export function imageThemeFit(theme: ImageDashboardTheme | { fit?: DashboardThem
 }
 /** The teacher's deliberate "plain dashboard": no theme anywhere, overridden only by the school lock. */
 export type NoneDashboardTheme = { kind: "none" };
-/** The teacher deliberately follows the school's configured theme. */
+/** Follow the school's configured theme, either by default or by choice. */
 export type FollowSchoolDashboardTheme = { kind: "school" };
 export type DashboardTheme = PresetDashboardTheme | ImageDashboardTheme | NoneDashboardTheme | FollowSchoolDashboardTheme;
-/** A missing preference starts with the calendar, including Advent. */
-export const DEFAULT_TEACHER_DASHBOARD_THEME: Readonly<PresetDashboardTheme> = Object.freeze({ kind: "preset", preset: "advent", calendar: true });
+/** Unset teacher dashboards and their bound kiosks inherit the school, including a plain school. */
+export const DEFAULT_TEACHER_DASHBOARD_THEME: Readonly<FollowSchoolDashboardTheme> = Object.freeze({ kind: "school" });
 
 // Optional teacher label ("Who Dey"). Reserved later fields (palette, pattern,
 // accent) stay rejected by strict parsing until they are built, and so does the

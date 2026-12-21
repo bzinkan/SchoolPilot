@@ -33,9 +33,9 @@
 }
 .dashboard-header-brand > svg { flex-shrink: 0; }
 .dashboard-header-navigation { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.dashboard-header-account { flex-shrink: 0; }
+.dashboard-header-account { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
 .dashboard-header-navigation a,
-.dashboard-account-trigger,
+.dashboard-header-account > button,
 .dashboard-class-actions button,
 .dashboard-class-start-controls select,
 .dashboard-activity-actions > button,
@@ -56,7 +56,7 @@
   color: var(--chrome-fg);
 }
 .dashboard-header-navigation a:hover { background: var(--chrome-control-bg); }
-.dashboard-account-trigger {
+.dashboard-header-account > button {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -65,7 +65,7 @@
   background: var(--chrome-elevated);
   color: var(--chrome-fg);
 }
-.dashboard-account-trigger:hover { background: var(--chrome-control-bg); }
+.dashboard-header-account > button:hover { background: var(--chrome-control-hover); }
 
 .dashboard-activity-bar {
   display: grid;
@@ -117,7 +117,7 @@
 }
 @media (max-width: 639px) {
   .dashboard-header-row, .dashboard-activity-bar { padding-inline: 16px; }
-  .dashboard-header-brand { flex-basis: calc(100% - 60px); }
+  .dashboard-header-brand { flex-basis: 0; }
   .dashboard-header-navigation { order: 3; flex-basis: 100%; }
   .dashboard-header-navigation a { flex: 1 1 auto; }
   .dashboard-class-start-controls { width: 100%; }
@@ -125,5 +125,5 @@
   .dashboard-activity-observe { align-items: flex-start; flex-wrap: wrap; }
   .dashboard-activity-observe select { width: 100%; max-width: 100%; }
   .classpilot-dashboard-header :is(button, select, a) { min-height: 44px; }
-  .dashboard-account-trigger { width: 44px; }
+  .dashboard-header-account > button { width: 44px; }
 }

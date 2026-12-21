@@ -5,8 +5,8 @@ import { apiRequest, queryClient } from '../../../lib/queryClient';
 import { Button } from '../../../components/ui/button';
 import { teacherPreferencesKey } from '../lib/teachingTools';
 
-// One-time notice the first time a dashboard renders a theme the school
-// calendar chose for the teacher (docs/CLASSPILOT_DASHBOARD_THEMES.md §9.6).
+// One-time notice for an inherited school theme, whether fixed or automatic.
+// An explicit decision to follow the school needs no introduction.
 // Fixed to the viewport, so tiles and header never move; dismissed per teacher
 // in this browser; "Plain dashboard" saves { kind: 'none' } through the same
 // revision-checked write as the picker.
@@ -23,10 +23,9 @@ export default function DashboardThemeNotice({ theme, schoolId, viewerId }) {
   const dismissed = dismissedKey === key || readDismissed(key);
   const setDismissed = () => setDismissedKey(key);
   const preferences = theme?.preferences;
-  const defaultCalendar = preferences?.dashboardThemeDefaulted === true;
-  const inheritedCalendar = preferences?.dashboardTheme == null && preferences?.effectiveDashboardTheme?.source === 'school';
-  const automatic = Boolean(theme?.themesEnabled && theme?.active && preferences && (defaultCalendar || inheritedCalendar)
-    && !preferences.dashboardThemeLocked);
+  const inherited = preferences?.effectiveDashboardTheme?.source === 'school'
+    && (preferences.dashboardThemeDefaulted === true || preferences.dashboardTheme == null);
+  const automatic = Boolean(theme?.themesEnabled && theme?.active && inherited && !preferences.dashboardThemeLocked);
   const plain = useMutation({
     mutationFn: () => apiRequest('PATCH', '/classpilot/teacher/preferences',
       { expectedRevision: preferences.revision, dashboardTheme: { kind: 'none' } }, { headers: { 'X-School-Id': schoolId } }),
@@ -38,7 +37,7 @@ export default function DashboardThemeNotice({ theme, schoolId, viewerId }) {
   return (
     <div role="status" data-testid="dashboard-theme-notice"
       className="fixed bottom-4 left-1/2 z-50 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 flex-wrap items-center gap-2 rounded-lg border border-border bg-card px-4 py-3 text-sm text-foreground shadow-lg">
-      <span>{defaultCalendar ? 'Your dashboard changes with the calendar, including Advent.' : 'Your dashboard follows the school calendar.'} Change it any time in Appearance.</span>
+      <span>Your dashboard follows the school theme. Change it any time in Appearance.</span>
       <Button size="sm" variant="outline" onClick={() => { keep(); navigate('/classpilot/my-settings?section=appearance'); }}>Appearance</Button>
       <Button size="sm" variant="outline" disabled={plain.isPending} onClick={() => plain.mutate()} data-testid="dashboard-theme-notice-plain">Plain dashboard</Button>
       <Button size="sm" onClick={keep} data-testid="dashboard-theme-notice-keep">Keep it</Button>
