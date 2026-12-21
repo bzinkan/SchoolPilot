@@ -62,7 +62,7 @@ async function open({ route = '/classpilot/my-settings', role = 'teacher', store
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
   if (storedMode) await page.addInitScript(mode => localStorage.setItem('sp_theme', mode), storedMode);
   if (route.startsWith('/classpilot/my-settings/manual-today')) await page.clock.setFixedTime(new Date('2026-10-30T18:00:00.000Z'));
-  const state = { requests: [], errors: [], preference: { revision: 0, maxTabsPerStudent: null, schoolMaxTabsPerStudent: 6, effectiveMaxTabsPerStudent: 6, dashboardTheme: theme ?? { kind: 'preset', preset: 'advent', calendar: true }, dashboardThemeAssets: library, dashboardThemeLibraryLimit: 5, effectiveDashboardTheme: theme ?? { kind: 'preset', preset: 'advent', calendar: true }, schoolTheme: null, schoolCalendar: { autoCalendar: true, holidays: ['halloween', 'thanksgiving', 'valentines', 'st-patricks'], leadDays: 10, starts: {}, signInGateTheme: true }, dashboardThemesEnabled: themes, dashboardThemeUploadsEnabled: uploads, dashboardThemeLocked: locked, schoolDashboardTheme: locked ? { kind: 'preset', preset: 'christmas' } : null, dashboardThemeAsset: null }, conflict: null, holdSave: false, releaseSave: null, groupsRevoked: false, holdClassSave: false, gradeVersion: "grades-v1", gradeLevels: ["5"] };
+  const state = { requests: [], errors: [], preference: { revision: 0, maxTabsPerStudent: null, schoolMaxTabsPerStudent: 6, effectiveMaxTabsPerStudent: 6, dashboardTheme: theme ?? { kind: 'school' }, dashboardThemeDefaulted: theme == null, dashboardThemeAssets: library, dashboardThemeLibraryLimit: 5, effectiveDashboardTheme: theme?.kind === 'school' ? null : theme, schoolTheme: null, schoolCalendar: { autoCalendar: false, holidays: ['halloween', 'thanksgiving', 'valentines', 'st-patricks'], leadDays: 10, starts: {}, signInGateTheme: true }, dashboardThemesEnabled: themes, dashboardThemeUploadsEnabled: uploads, dashboardThemeLocked: locked, schoolDashboardTheme: locked ? { kind: 'preset', preset: 'christmas' } : null, dashboardThemeAsset: null }, conflict: null, holdSave: false, releaseSave: null, groupsRevoked: false, holdClassSave: false, gradeVersion: "grades-v1", gradeLevels: ["5"] };
   page.on('pageerror', error => state.errors.push(error.message));
   state.precise = precise;
   state.manualToday = { schoolDate: '2026-10-30', timezone: 'America/New_York', resumesOn: '2026-10-31', resumesAt: '2026-10-31T04:00:00.000Z',
@@ -128,7 +128,7 @@ async function open({ route = '/classpilot/my-settings', role = 'teacher', store
         if (state.conflict) { const current = state.conflict; state.conflict = null; return route.fulfill({ status: 409, json: { code: 'CLASSPILOT_PREFERENCES_CONFLICT', current } }); }
         const saved = { ...state.preference, schoolId, revision: body.expectedRevision + 1,
           ...('maxTabsPerStudent' in body ? { maxTabsPerStudent: body.maxTabsPerStudent, effectiveMaxTabsPerStudent: body.maxTabsPerStudent ?? 6 } : {}),
-          ...('dashboardTheme' in body ? { dashboardTheme: body.dashboardTheme, effectiveDashboardTheme: body.dashboardTheme } : {}) };
+          ...('dashboardTheme' in body ? { dashboardTheme: body.dashboardTheme, dashboardThemeDefaulted: false, effectiveDashboardTheme: body.dashboardTheme?.kind === 'school' ? state.preference.schoolTheme : body.dashboardTheme } : {}) };
         if (schoolId === 'school-a') state.preference = saved;
         return route.fulfill({ json: saved });
       }
@@ -782,7 +782,7 @@ test('light and dark mode stays in Appearance and preserves the saved preference
 });
 
 test('Appearance saves a personal dashboard theme through the preference writer and hides choices when themes are off', async () => {
-  const { page, state } = await open({ route: '/classpilot/my-settings?section=appearance', theme: { kind: 'school' } });
+  const { page, state } = await open({ route: '/classpilot/my-settings?section=appearance' });
   try {
     await page.getByTestId('card-dashboard-theme').waitFor();
     await page.getByText('Preloaded themes', { exact: true }).waitFor();
@@ -826,8 +826,8 @@ test('Appearance saves a personal dashboard theme through the preference writer 
   } finally { await off.page.close(); }
 });
 
-test('default calendar and Advent can each be turned off and stay off after reload', async () => {
-  const { page, state } = await open({ route: '/classpilot/my-settings?section=appearance' });
+test('a saved personal calendar and Advent can each be turned off and stay off after reload', async () => {
+  const { page, state } = await open({ route: '/classpilot/my-settings?section=appearance', theme: { kind: 'preset', preset: 'advent', calendar: true } });
   try {
     await page.getByTestId('card-dashboard-theme').waitFor();
     await page.clock.setFixedTime(new Date('2026-12-03T18:00:00.000Z'));
@@ -837,7 +837,7 @@ test('default calendar and Advent can each be turned off and stay off after relo
     const advent = page.getByTestId('checkbox-dashboard-theme-advent');
     assert.equal(await calendar.isChecked(), true);
     assert.equal(await advent.isChecked(), true);
-    assert.deepEqual(writes(state), [], 'defaults are displayed without a write');
+    assert.deepEqual(writes(state), [], 'opening a saved calendar does not write to preferences');
     await advent.uncheck();
     await page.getByTestId('button-save-dashboard-theme').click();
     await page.getByText('Dashboard theme saved.', { exact: true }).waitFor();
@@ -866,6 +866,7 @@ test('default calendar and Advent can each be turned off and stay off after relo
 test('school calendar selection shows its active settings and can be opted out of', async () => {
   const { page, state } = await open({ route: '/classpilot/my-settings?section=appearance', theme: { kind: 'school' } });
   try {
+    state.preference.schoolCalendar.autoCalendar = true;
     state.preference.schoolTheme = { kind: 'preset', preset: 'fall', calendar: true, source: 'school' };
     state.preference.schoolCalendar.holidays.push('advent');
     await page.goto(`${base}/__teaching_tools?${new URLSearchParams({ route: '/classpilot/my-settings?section=appearance', role: 'teacher' })}`);

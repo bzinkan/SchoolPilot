@@ -45,13 +45,13 @@ Check your roster and prepare reusable website tools and classroom defaults.
 
 **Who can use this:** Teacher or administrator; school policy controls available choices
 
-Choose a personal dashboard look when your school's appearance policy allows it.
+Your dashboard follows the school theme until you choose your own. If the school has no theme and its automatic calendar is off, your dashboard starts plain.
 
 1. **Open Appearance.** Use the Dashboard account menu or Teaching tools → Appearance. Themes may be disabled or locked to a school choice; the page explains either condition.
 2. **Choose a look and save.** Choose Follow the school calendar, a preloaded theme, or Plain, no theme, then Save theme. The school calendar follows the school's holiday and season choices. A personal theme changes your dashboard, not your colleagues' dashboards or classroom browser controls.
 3. **Use your own calendar.** For automatic personal changes, enable Follow the calendar: switch themes automatically by holiday and season. This uses the personal holiday calendar; Include Advent (Catholic calendar) is a separate choice. Save theme to keep the setting.
 4. **Upload a background when allowed.** Choose Upload image for a PNG, JPG or WebP. Your backgrounds shows the library limit and lets you remove an image to make room. Choose the uploaded background, then Fill the page, Fit the whole picture, or Tile, and Save theme. An upload is not selected permanently until you save.
-5. **Check mode and kiosk choices.** Use the sun or moon button in Appearance to choose light or dark mode for this browser. Your choice works with every dashboard theme and uploaded background. Student status colors and controls keep their meaning. If you use a class-bound PassPilot kiosk, Show my theme on the PassPilot kiosk while it is bound to my class controls whether the theme also appears there.
+5. **Check mode and kiosk choices.** Use the moon or sun beside your dashboard account menu or in Appearance to switch between dark and light mode for this browser. Your choice works with every dashboard theme and uploaded background. Student status colors and controls keep their meaning. If you use a class-bound PassPilot kiosk, Show my theme on the PassPilot kiosk while it is bound to my class controls whether the theme also appears there.
 
 [Open Appearance](/classpilot/my-settings?section=appearance)
 

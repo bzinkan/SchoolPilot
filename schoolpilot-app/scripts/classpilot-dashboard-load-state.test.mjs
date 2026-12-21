@@ -9112,11 +9112,11 @@ test('a dashboard theme repaints only the chrome, respects the chosen mode and p
   assert.equal(plain.document.theme, null);
   assert.notEqual(plain.document.consoleMode, 'light', 'homepage color scheme must stay out of the dark dashboard');
   assert.equal(plain.document.dark, true, 'dark mode applies when no theme is set');
-  assert.deepEqual(plain.headerUtilities, { palette: 0, mode: 0 });
+  assert.deepEqual(plain.headerUtilities, { palette: 0, mode: 1 });
   assert.equal(plain.document.ornaments, 0);
   assert.equal(themed.document.theme, 'halloween');
   assert.equal(themed.document.dark, true, 'an active theme honors the saved dark mode');
-  assert.deepEqual(themed.headerUtilities, { palette: 0, mode: 0 }, 'appearance controls live in Teaching tools');
+  assert.deepEqual(themed.headerUtilities, { palette: 0, mode: 1 }, 'the header switches color mode without adding a theme picker');
   assert.equal(themed.document.leaked, 0, 'the theme attribute lives on the dashboard root, never on html or body');
   assert.ok(themed.tiles.length > 0);
   assert.equal(themed.document.ornaments, themed.tiles.length, 'one ornament per tile');
@@ -9162,24 +9162,30 @@ test('a dashboard theme repaints only the chrome, respects the chosen mode and p
     dashboardTheme: null, effectiveDashboardTheme: schoolTheme, schoolTheme, schoolCalendar: calendar, dashboardThemesEnabled: true, dashboardThemeUploadsEnabled: false });
   assert.equal(automatic.document.theme, 'halloween');
   assert.equal(automatic.document.notice, 1, 'the first automatic theme announces itself');
-  assert.deepEqual(automatic.headerUtilities, { palette: 0, mode: 0 });
+  assert.deepEqual(automatic.headerUtilities, { palette: 0, mode: 1 });
   assert.deepEqual(automatic.tiles.map(geometry), plain.tiles.map(geometry), 'the notice is fixed to the viewport and moves nothing');
   assert.equal(automatic.document.headerHeight, plain.document.headerHeight);
-  // A new teacher's synthesized calendar announces itself and provides the same opt-out.
-  const defaultTheme = { kind: 'preset', preset: 'advent', calendar: true };
-  const defaultCalendar = await measure({ schoolId: SCHOOL_ID, revision: 0,
-    dashboardTheme: defaultTheme, dashboardThemeDefaulted: true, effectiveDashboardTheme: defaultTheme,
-    schoolTheme, schoolCalendar: calendar, dashboardThemesEnabled: true, dashboardThemeUploadsEnabled: false });
-  assert.equal(defaultCalendar.document.notice, 1, 'the new automatic default announces itself');
-  assert.match(defaultCalendar.document.noticeText, /including Advent/);
-  assert.doesNotMatch(defaultCalendar.document.noticeText, /follows the school calendar/);
+  // A teacher without a saved choice follows the school's theme, including a plain school.
+  const inherited = { schoolId: SCHOOL_ID, revision: 0, dashboardTheme: { kind: 'school' }, dashboardThemeDefaulted: true,
+    effectiveDashboardTheme: schoolTheme, schoolTheme, schoolCalendar: calendar, dashboardThemesEnabled: true, dashboardThemeUploadsEnabled: false };
+  const schoolDefault = await measure(inherited);
+  assert.equal(schoolDefault.document.theme, 'halloween');
+  assert.equal(schoolDefault.document.notice, 1);
+  assert.match(schoolDefault.document.noticeText, /school theme/);
+  assert.doesNotMatch(schoolDefault.document.noticeText, /Advent/);
+  const schoolPlain = await measure({ ...inherited, effectiveDashboardTheme: null, schoolTheme: null,
+    schoolCalendar: { ...calendar, autoCalendar: false, holidays: ['advent', 'christmas'] } });
+  assert.equal(schoolPlain.document.theme, null);
+  assert.equal(schoolPlain.document.notice, 0);
+  assert.equal(schoolPlain.document.dark, true);
+  const personalCalendar = { kind: 'preset', preset: 'advent', calendar: true };
   const savedCalendar = await measure({ schoolId: SCHOOL_ID, revision: 1,
-    dashboardTheme: defaultTheme, dashboardThemeDefaulted: false, effectiveDashboardTheme: defaultTheme,
+    dashboardTheme: personalCalendar, dashboardThemeDefaulted: false, effectiveDashboardTheme: personalCalendar,
     schoolTheme, schoolCalendar: calendar, dashboardThemesEnabled: true, dashboardThemeUploadsEnabled: false });
   assert.equal(savedCalendar.document.notice, 0, 'a deliberately saved theme is not introduced as a default');
   // A locked school with no theme must not fall back to the saved personal default.
   const lockedPlain = await measure({ schoolId: SCHOOL_ID, revision: 0,
-    dashboardTheme: defaultTheme, dashboardThemeDefaulted: true, effectiveDashboardTheme: null,
+    dashboardTheme: personalCalendar, dashboardThemeDefaulted: false, effectiveDashboardTheme: null,
     dashboardThemeLocked: true, schoolTheme: null, schoolCalendar: calendar, dashboardThemesEnabled: true, dashboardThemeUploadsEnabled: false });
   assert.equal(lockedPlain.document.theme, null, 'the school lock suppresses a personal theme');
   assert.equal(lockedPlain.document.dark, true);
@@ -9189,7 +9195,7 @@ test('a dashboard theme repaints only the chrome, respects the chosen mode and p
     dashboardTheme: { kind: 'none' }, effectiveDashboardTheme: null, schoolTheme, schoolCalendar: calendar, dashboardThemesEnabled: true, dashboardThemeUploadsEnabled: false });
   assert.equal(none.document.theme, null);
   assert.equal(none.document.dark, true);
-  assert.deepEqual(none.headerUtilities, { palette: 0, mode: 0 });
+  assert.deepEqual(none.headerUtilities, { palette: 0, mode: 1 });
   assert.equal(none.document.notice, 0);
   assert.deepEqual(none.tiles.map(geometry), plain.tiles.map(geometry));
 });
@@ -9227,6 +9233,10 @@ test('dashboard navigation and class actions stay grouped, sticky and reachable 
       assert.ok(control.x >= -1 && control.right <= geometry.width + 1, `${label}: reachable control ${control.id}`);
       assert.ok(control.y >= geometry.header.y - 1 && control.bottom <= geometry.header.bottom + 1, `${label}: unclipped control ${control.id}`);
     }
+    const mode = geometry.controls.find(control => control.id === 'button-theme-toggle');
+    const account = geometry.controls.find(control => control.id === 'button-dashboard-account');
+    assert.ok(mode && account && mode.right <= account.x && Math.abs(mode.y - account.y) <= 1,
+      label + ': theme switch and account menu are visible side by side');
     if (geometry.pair) {
       assert.equal(geometry.pair.together, true, `${label}: picker and its action share one group`);
       assert.ok(Math.abs(geometry.pair.picker.y - geometry.pair.start.y) <= 2, `${label}: picker and action remain on the same line`);
@@ -9237,7 +9247,7 @@ test('dashboard navigation and class actions stay grouped, sticky and reachable 
   const scenarios = ['admin', 'teacher'].flatMap(role => ['inactive', 'manual', 'automatic'].map(kind => ({ role, kind })));
   scenarios.push({ role: 'admin', kind: 'observe' }, { role: 'teacher', kind: 'supervision' }, { role: 'admin', kind: 'loading' });
   for (const { role, kind } of scenarios) {
-    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, colorScheme: 'light' });
     await page.clock.install({ time: now });
     const automatic = kind === 'automatic';
     const live = { ...teachingSession(), ...(automatic ? { lifecycle: { kind: 'scheduled', state: 'active' }, summaryTrigger: 'scheduled_end', scheduledEndAt: '2026-09-15T14:00:00Z' } : {}) };
@@ -9266,7 +9276,18 @@ test('dashboard navigation and class actions stay grouped, sticky and reachable 
     if (themed) await page.locator('[data-theme="halloween"]').waitFor();
     assert.equal(await header.getByTestId('button-my-settings').count(), 1, 'Teaching tools remains one direct navigation action');
     assert.equal(await header.getByTestId('button-admin').count(), role === 'admin' ? 1 : 0);
-    for (const oldUtility of ['button-dashboard-theme', 'button-theme-toggle', 'header-ornament', 'button-scroll-header-left', 'button-scroll-header-right']) {
+    const mode = header.getByTestId('button-theme-toggle');
+    assert.equal(await mode.count(), 1);
+    if (kind === 'manual') {
+      await mode.click();
+      await page.waitForFunction(() => document.documentElement.classList.contains('dark') && localStorage.getItem('sp_theme') === 'dark');
+      assert.equal(await mode.getAttribute('aria-label'), 'Switch to light mode');
+      assert.equal(await page.locator('[data-theme="halloween"]').count(), 1, 'switching modes keeps the seasonal theme');
+      await mode.press('Enter');
+      await page.waitForFunction(() => document.documentElement.classList.contains('light') && localStorage.getItem('sp_theme') === 'light');
+      assert.equal(await mode.getAttribute('aria-label'), 'Switch to dark mode');
+    }
+    for (const oldUtility of ['button-dashboard-theme', 'header-ornament', 'button-scroll-header-left', 'button-scroll-header-right']) {
       assert.equal(await header.getByTestId(oldUtility).count(), 0, `${oldUtility} no longer competes with classroom controls`);
     }
     assert.equal(await header.getByTestId('button-logout').count(), 0, 'Sign out is inside the closed account menu');

@@ -1,3 +1,4 @@
+import { ThemeToggle } from '../../../components/ThemeToggle';
 import './dashboardHeader.css';
 
 // Navigation and activity share one measured sticky boundary for Class tools.
@@ -8,7 +9,10 @@ export default function DashboardHeader({ brand, navigation, account, children }
       <div className="dashboard-header-row" data-testid="dashboard-header-masthead">
         <div className="dashboard-header-brand" data-testid="dashboard-header-brand">{brand}</div>
         <nav className="dashboard-header-navigation" aria-label="Dashboard navigation">{navigation}</nav>
-        <div className="dashboard-header-account">{account}</div>
+        <div className="dashboard-header-account">
+          <ThemeToggle />
+          {account}
+        </div>
       </div>
       {children}
     </header>

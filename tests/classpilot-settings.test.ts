@@ -39,7 +39,7 @@ const assetPath = "/classpilot/teacher/theme-asset";
 const appearanceDefaults = { teacherThemesEnabled: true, teacherUploadsEnabled: false, kioskCustomBackgrounds: false, lockToSchoolTheme: false, schoolDefaultTheme: null,
   autoCalendar: true, calendarHolidays: ["halloween", "thanksgiving", "valentines", "st-patricks"], calendarLeadDays: 10, calendarStarts: {}, signInGateTheme: true };
 const schoolCalendarDefaults = { autoCalendar: true, holidays: appearanceDefaults.calendarHolidays, leadDays: 10, starts: {}, signInGateTheme: true };
-const defaultTeacherTheme = { kind: "preset", preset: "advent", calendar: true };
+const defaultTeacherTheme = { kind: "school" };
 // School A keeps Chicago time, school B New York (see before()).
 const CHICAGO = "America/Chicago";
 const NEW_YORK = "America/New_York";
@@ -223,7 +223,7 @@ describe("ClassPilot scoped settings saves", () => {
     assert.equal(response.status, 200);
     const { schoolTheme, effectiveDashboardTheme, ...rest } = response.body;
     assertCalendarTheme(schoolTheme, expectedTheme, CHICAGO);
-    assert.deepEqual(effectiveDashboardTheme, gate ? defaultTeacherTheme : null, "a teacher with no choice gets the personal calendar");
+    assert.deepEqual(effectiveDashboardTheme, gate ? schoolTheme : null, "a teacher with no choice follows the school");
     assert.deepEqual(rest, { schoolId: schoolA.id, revision: 0, maxTabsPerStudent: null,
       schoolMaxTabsPerStudent: 5, effectiveMaxTabsPerStudent: 5, dashboardTheme: gate ? defaultTeacherTheme : null, dashboardThemeDefaulted: gate, schoolDashboardTheme: null, schoolCalendar: schoolCalendarDefaults,
       dashboardThemeLocked: false, dashboardThemesEnabled: gate, dashboardThemeUploadsEnabled: false, dashboardThemeAsset: null,
@@ -323,12 +323,11 @@ describe("ClassPilot scoped settings saves", () => {
     });
   });
 
-  it("defaults an unset teacher theme to the Advent calendar and lets them explicitly follow school or go plain", async () => {
+  it("inherits school themes without writing a choice and still lets teachers explicitly follow school or go plain", async () => {
     await withDashboardThemes(true, async () => {
       const initial = await request("GET", personalPath, undefined, auth(teacher));
-      const defaultTheme = defaultTeacherTheme;
-      assert.deepEqual(initial.body.dashboardTheme, defaultTheme);
-      assert.deepEqual(initial.body.effectiveDashboardTheme, defaultTheme);
+      assert.deepEqual(initial.body.dashboardTheme, defaultTeacherTheme);
+      assert.deepEqual(initial.body.effectiveDashboardTheme, initial.body.schoolTheme);
       assert.equal(initial.body.dashboardThemeDefaulted, true);
       assert.equal((await state()).preferences.length, 0, "reading the default does not save a preference");
       const follow = await request("PATCH", personalPath, { expectedRevision: 0, dashboardTheme: { kind: "school" } }, auth(teacher));
@@ -340,6 +339,31 @@ describe("ClassPilot scoped settings saves", () => {
       assert.equal(plain.status, 200);
       assert.equal(plain.body.effectiveDashboardTheme, null);
       assert.deepEqual((await request("GET", personalPath, undefined, auth(teacher))).body.dashboardTheme, { kind: "none" });
+    });
+  });
+
+  it("clears inherited Christmas when school returns to plain, preserving a saved personal calendar", async () => {
+    await withDashboardThemes(true, async () => {
+      const christmas = { kind: "preset", preset: "christmas" };
+      await setAppearance({ schoolDefaultTheme: christmas, autoCalendar: false });
+      const initial = await request("GET", personalPath, undefined, auth(teacher));
+      assert.deepEqual(initial.body.effectiveDashboardTheme, { ...christmas, source: "school" });
+      const personal = { kind: "preset", preset: "advent", calendar: true };
+      const own = await request("PATCH", personalPath, { expectedRevision: 0, dashboardTheme: personal }, auth(otherTeacher));
+      assert.equal(own.status, 200);
+      const tabs = await request("PATCH", personalPath, { expectedRevision: 0, maxTabsPerStudent: 4 }, auth(teacher));
+      assert.equal(tabs.status, 200);
+      await setAppearance({ schoolDefaultTheme: null, autoCalendar: false, calendarHolidays: ["christmas", "advent"] });
+      for (const viewer of [teacher, admin]) {
+        const plain = await request("GET", personalPath, undefined, auth(viewer));
+        assert.equal(plain.status, 200);
+        assert.equal(plain.body.dashboardThemeDefaulted, true);
+        assert.deepEqual(plain.body.dashboardTheme, { kind: "school" });
+        assert.equal(plain.body.effectiveDashboardTheme, null);
+      }
+      const saved = await request("GET", personalPath, undefined, auth(otherTeacher));
+      assert.equal(saved.body.dashboardThemeDefaulted, false);
+      assert.deepEqual(saved.body.effectiveDashboardTheme, personal);
     });
   });
 
@@ -434,7 +458,7 @@ describe("ClassPilot scoped settings saves", () => {
       let prefs = await request("GET", personalPath, undefined, auth(teacher));
       assert.deepEqual(prefs.body.schoolDashboardTheme, winter, "the fixed default is reported as stored");
       assert.deepEqual(prefs.body.schoolTheme, schoolWinter, "the resolved school theme carries its source");
-      assert.deepEqual(prefs.body.effectiveDashboardTheme, defaultTeacherTheme);
+      assert.deepEqual(prefs.body.effectiveDashboardTheme, schoolWinter);
       assert.deepEqual(prefs.body.dashboardTheme, defaultTeacherTheme);
       assert.equal(prefs.body.dashboardThemeLocked, false);
       assert.equal(prefs.body.dashboardThemesEnabled, true);
@@ -528,7 +552,7 @@ describe("ClassPilot scoped settings saves", () => {
       let prefs = await request("GET", personalPath, undefined, auth(teacher));
       assert.deepEqual(prefs.body.schoolCalendar, schoolCalendarDefaults);
       assertCalendarTheme(prefs.body.schoolTheme, expected, CHICAGO);
-      assert.deepEqual(prefs.body.effectiveDashboardTheme, defaultTeacherTheme, "a teacher with no choice gets the personal calendar");
+      assert.deepEqual(prefs.body.effectiveDashboardTheme, prefs.body.schoolTheme, "a teacher with no choice follows the school calendar");
       assert.equal(prefs.body.schoolDashboardTheme, null, "the fixed default stays what it is");
       const calendar = { calendarHolidays: ["christmas", "halloween"], calendarLeadDays: 25, calendarStarts: { halloween: "2026-10-01", christmas: "2026-12-11" }, signInGateTheme: false };
       const options = { allowed: calendar.calendarHolidays, leadDays: 25, starts: calendar.calendarStarts };
@@ -734,7 +758,7 @@ describe("ClassPilot scoped settings saves", () => {
       assert.deepEqual(deleted.body.preferences.dashboardTheme, defaultTeacherTheme);
       assert.deepEqual(deleted.body.preferences.dashboardThemeAssets, [ready]);
       assert.deepEqual(deleted.body.preferences.dashboardThemeAsset, ready, "with no theme, the most recently ready image");
-      assert.deepEqual(deleted.body.preferences.effectiveDashboardTheme, defaultTeacherTheme);
+      assert.deepEqual(deleted.body.preferences.effectiveDashboardTheme, deleted.body.preferences.schoolTheme);
       assert.equal(deleted.body.preferences.revision, 4);
       assert.deepEqual([...store.objects.keys()], [key], "only the deleted object is removed");
       assert.equal((await rawRequest("GET", `${assetPath}/${second.id}/content`, auth(teacher))).status, 404);
