@@ -20,7 +20,8 @@ export const adminGuideTopics = [
     role: "Administrator or school administrator",
     route: "/classpilot/admin", routeLabel: "Open Overview",
     steps: [
-      { title: "Start at Overview", body: "Check the saved school-year dates and configuration notices. Missing dates and a failed refresh are different states." },
+      { title: "Start at Overview", body: "Check the school year and use Common tasks to open Staff accounts, Students, Classes or Calendar. If the dates fail to load, retry before changing them." },
+      { title: "Read the month", body: "Overview counts saved school closures. A diamond marks ClassPilot exceptions, such as a makeup day. Exceptions leave the school total unchanged. Select Open calendar to edit the displayed month." },
       { title: "Choose a destination", body: "People & classes contains staff, students, and official classes. Calendar & schedules contains School year, Calendar, Bells & rotation, Special schedules, and Schedule changes." },
       { title: "Find operations and reports", body: "School operations contains Active classes, Coverage, Safety Center, and entitled Email monitoring. Reports contains Monitored Browser Time, Adoption & health, and Audit logs. Settings holds school policies, Appearance, Student portal, IT readiness, and maintenance." },
       { title: "Navigate without losing a draft", body: "On a phone, open Admin menu and expand a section. Moving between scheduling or settings sections preserves drafts. Leaving an unsaved editor asks whether to keep editing or discard; navigation never saves automatically and waits for pending work." },

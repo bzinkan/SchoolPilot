@@ -1,0 +1,106 @@
+.cp-admin-overview { padding-block: 30px 50px; }
+.cp-admin-year {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 20px 24px;
+  margin-bottom: 37px;
+  border: 1px solid var(--admin-line);
+  border-radius: 12px;
+  background: var(--admin-panel);
+  font-size: 15px;
+}
+.cp-admin-year > svg { color: #08765b; flex: none; }
+.dark .cp-admin-year > svg { color: #75d6bc; }
+.cp-admin-year-info { display: flex; flex: 1; align-items: center; flex-wrap: wrap; gap: 4px 18px; }
+.cp-admin-year strong, .cp-admin-tasks strong { font-weight: 600; }
+.cp-admin-dates {
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -.02em;
+  font-variant-numeric: tabular-nums;
+  border-left: 1px solid var(--admin-line);
+  padding-left: 18px;
+}
+.cp-admin-year-info p, .cp-admin-zone { color: var(--admin-muted); font-size: 14px; overflow-wrap: anywhere; }
+.cp-admin-year-info p { flex-basis: 100%; }
+.cp-admin-zone { display: flex; align-items: center; gap: 6px; }
+.cp-admin-year a {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--admin-line);
+  padding: 9px 14px;
+  border-radius: 7px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.cp-admin-year a:hover { background: var(--admin-hover); }
+.cp-admin-year[data-warning="true"] { background: #fff3d0; border-color: #ddab37; }
+.dark .cp-admin-year[data-warning="true"] { background: #453921; }
+.cp-admin-year[data-warning="true"] > svg { color: #92570d; }
+.dark .cp-admin-year[data-warning="true"] > svg { color: #ffcf64; }
+.cp-admin-year[data-warning="true"] a { background: #ffca36; color: #16334d; border-color: #deb441; }
+.cp-admin-year[data-warning="true"] a:hover { background: #ffd971; }
+
+.cp-admin-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(340px, 1fr);
+  align-items: start;
+  gap: clamp(30px, 4vw, 80px);
+}
+.cp-admin-tasks h2 { margin: 20px 0 22px; }
+.cp-admin-tasks a {
+  display: flex;
+  gap: 20px;
+  align-items: center;
+  min-height: 88px;
+  padding: 15px 10px 15px 2px;
+  border-top: 1px solid var(--admin-line);
+  font-size: 17px;
+}
+.cp-admin-tasks a:last-child { border-bottom: 1px solid var(--admin-line); }
+.cp-admin-tasks a:hover { background: var(--admin-hover); }
+.cp-admin-tasks small { display: block; font-size: 14px; color: var(--admin-muted); margin-top: 2px; }
+.cp-admin-task-icon {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  color: #2364a4;
+  background: #e0effd;
+}
+.cp-admin-tasks a:nth-of-type(2) .cp-admin-task-icon { color: #166955; background: #d8f3ec; }
+.cp-admin-tasks a:nth-of-type(3) .cp-admin-task-icon { color: #5f46a8; background: #f0ebff; }
+.cp-admin-tasks a:nth-of-type(4) .cp-admin-task-icon { color: #946018; background: #fff0be; }
+.dark .cp-admin-task-icon { color: #92c7fd; background: #203e5e; }
+.dark .cp-admin-tasks a:nth-of-type(2) .cp-admin-task-icon { color: #87dbc3; background: #153e40; }
+.dark .cp-admin-tasks a:nth-of-type(3) .cp-admin-task-icon { color: #c1b5ff; background: #303554; }
+.dark .cp-admin-tasks a:nth-of-type(4) .cp-admin-task-icon { color: #f9d176; background: #453c26; }
+
+@media (max-width: 1230px) {
+  .cp-admin-zone { flex-basis: 100%; }
+  .cp-admin-year-info { column-gap: 12px; }
+  .cp-admin-dates { padding-left: 12px; }
+  .cp-admin-tasks a { gap: 12px; }
+}
+@media (max-width: 790px) {
+  .cp-admin-overview { padding-block: 20px; }
+  .cp-admin-columns { grid-template-columns: minmax(0, 1fr); gap: 26px; }
+  .cp-admin-year { padding: 16px; margin-bottom: 22px; }
+  .cp-admin-year-info { display: grid; }
+  .cp-admin-dates { border: 0; padding-left: 0; }
+  .cp-admin-tasks a { min-height: 78px; font-size: 16px; }
+  .cp-admin-tasks small { font-size: 13px; }
+  .cp-admin-task-icon { width: 40px; height: 40px; }
+  .cp-admin-tasks h2 { margin: 0 0 16px; }
+}
+@media (max-width: 570px) {
+  .cp-admin-year { flex-wrap: wrap; gap: 10px; align-items: flex-start; }
+  .cp-admin-year-info { flex-basis: calc(100% - 30px); }
+  .cp-admin-year > svg { margin-top: 2px; }
+  .cp-admin-year a { margin-left: 30px; font-size: 13px; }
+  .cp-admin-dates { font-size: 15px; }
+}

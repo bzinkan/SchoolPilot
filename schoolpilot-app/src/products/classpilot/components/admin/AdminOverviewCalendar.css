@@ -1,0 +1,158 @@
+.admin-overview-calendar {
+  --closure-bg: #ffedbb;
+  --closure-ink: #734311;
+  --today-ring: #183951;
+  --weekend-ink: #586f82;
+  --exception-ink: #5640a1;
+  align-self: start;
+  min-width: 0;
+  padding: 20px 22px 22px;
+  color: var(--admin-ink);
+  background: var(--admin-panel);
+  border: 1px solid var(--admin-line);
+  border-radius: 13px;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.dark .admin-overview-calendar {
+  --closure-bg: #544429;
+  --closure-ink: #ffda89;
+  --today-ring: #cceaff;
+  --weekend-ink: #9fb8cb;
+  --exception-ink: #cdbdff;
+}
+.admin-overview-calendar .month-heading,
+.admin-overview-calendar .month-summary,
+.admin-overview-calendar .month-legend,
+.admin-overview-calendar .month-legend span,
+.admin-overview-calendar a {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.admin-overview-calendar .month-heading { margin: 0 3px 9px; }
+.admin-overview-calendar .month-heading h2 { margin: 0 auto 0 0; font-size: 22px; }
+.admin-overview-calendar button { cursor: pointer; border-radius: 7px; }
+.admin-overview-calendar .month-heading button {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+}
+.admin-overview-calendar button:disabled { opacity: .45; cursor: default; }
+.admin-overview-calendar .month-heading button:enabled:hover { background: var(--admin-hover); }
+.admin-overview-calendar :is(button, a):focus-visible { outline: 2px solid var(--admin-link); outline-offset: 2px; }
+
+.admin-overview-calendar table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 3px;
+  table-layout: fixed;
+  text-align: center;
+}
+.admin-overview-calendar th {
+  color: var(--admin-muted);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 5px 0 7px;
+}
+.admin-overview-calendar td:is(:first-child, :last-child) { color: var(--weekend-ink); }
+.admin-overview-calendar time {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 37px;
+  border-radius: 6px;
+}
+.admin-overview-calendar .is-closure {
+  background: var(--closure-bg);
+  color: var(--closure-ink);
+  font-weight: 600;
+}
+.admin-overview-calendar [aria-current="date"] {
+  font-weight: 700;
+  outline: 2px solid var(--today-ring);
+  outline-offset: -2px;
+}
+.admin-overview-calendar [aria-current="date"]:not(.is-closure) {
+  width: min(37px, 100%);
+  margin-inline: auto;
+  border-radius: 50%;
+  color: var(--admin-ink);
+}
+.admin-overview-calendar .exception-mark {
+  width: 7px;
+  height: 7px;
+  transform: rotate(45deg);
+  background: var(--exception-ink);
+}
+.admin-overview-calendar time .exception-mark {
+  position: absolute;
+  bottom: 5px;
+  right: 6px;
+  width: 6px;
+  height: 6px;
+}
+
+.admin-overview-calendar .month-legend {
+  flex-wrap: wrap;
+  gap: 6px 20px;
+  margin: 17px 3px 0;
+  color: var(--admin-muted);
+  font-size: 13px;
+}
+.admin-overview-calendar .month-legend span::before {
+  content: "";
+  width: 11px;
+  height: 11px;
+  border: 2px solid var(--today-ring);
+  border-radius: 50%;
+}
+.admin-overview-calendar .month-legend span + span::before {
+  background: var(--closure-bg);
+  border: 1px solid #bd8a30;
+  border-radius: 2px;
+}
+.admin-overview-calendar ul { margin: 10px 3px 0; }
+.admin-overview-calendar li {
+  display: grid;
+  grid-template-columns: 11px 3.5rem 1fr;
+  gap: 6px;
+  align-items: center;
+  color: var(--admin-muted);
+  font-size: 13px;
+  padding-block: 2px;
+}
+.admin-overview-calendar li .exception-mark { justify-self: center; }
+.admin-overview-calendar strong { color: var(--admin-ink); font-weight: 600; }
+.admin-overview-calendar .month-summary {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  border-top: 1px solid var(--admin-line);
+  margin: 16px 3px 0;
+  padding-top: 12px;
+}
+.admin-overview-calendar .month-summary :is(a, button) {
+  color: var(--admin-link);
+  font-weight: 600;
+  line-height: 26px;
+}
+.admin-overview-calendar .month-summary :is(a, button):hover { text-decoration: underline; }
+
+@media (max-width: 1230px) {
+  .admin-overview-calendar { padding: 16px 15px; }
+  .admin-overview-calendar .month-heading h2 { font-size: 20px; }
+}
+@media (max-width: 570px) {
+  .admin-overview-calendar .month-heading button { width: 40px; height: 40px; }
+}
+@media (max-width: 369px) {
+  .admin-overview-calendar { padding: 12px 6px; }
+  .admin-overview-calendar .month-heading { gap: 2px; }
+  .admin-overview-calendar .month-heading h2 { font-size: 18px; }
+}
+@media (forced-colors: active) {
+  .admin-overview-calendar .is-closure { text-decoration: underline; }
+  .admin-overview-calendar .exception-mark { background: CanvasText; forced-color-adjust: none; }
+}
