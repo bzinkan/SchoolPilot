@@ -1,0 +1,128 @@
+/* The mobile Sheet is portalled outside the frame, so both roots opt in. */
+.cp-admin-frame, .cp-admin-rail {
+  --admin-ink: var(--school-ink);
+  --admin-muted: var(--school-muted);
+  --admin-panel: var(--school-card);
+  --admin-line: var(--school-line);
+  --admin-side: #f1f8f9;
+  --admin-hover: #e3eff3;
+  --admin-active: #183951;
+  --admin-link: #265d96;
+  --admin-art: url('/school-day/classpilot-light.svg');
+  color: var(--admin-ink);
+}
+
+.dark :is(.cp-admin-frame, .cp-admin-rail) {
+  --admin-side: #12273a;
+  --admin-hover: #243f57;
+  --admin-active: #284a64;
+  --admin-link: #a2d4ff;
+  --admin-art: url('/school-day/classpilot-dark.svg');
+}
+
+.cp-admin-frame { background: var(--school-paper); }
+.cp-admin-rail, .cp-admin-header { border-top: 3px solid var(--school-amber); }
+.cp-admin-rail { background: var(--admin-side); border-right: 1px solid var(--admin-line); }
+.cp-admin-header { background: var(--school-sky); border-bottom: 1px solid var(--admin-line); }
+.cp-admin-brand, .cp-admin-heading h1, .cp-admin-home h2 {
+  font: 700 24px/1.2 var(--school-book);
+  letter-spacing: -.05em;
+}
+.cp-admin-brand { display: flex; align-items: center; gap: 12px; font-size: 21px; }
+aside.cp-admin-rail .cp-admin-brand { height: 106px; padding-inline: 22px; border-bottom: 1px solid var(--admin-line); }
+.cp-admin-brand span {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  background: var(--school-amber);
+  color: #122e48;
+  border-radius: 11px;
+}
+.cp-admin-navigation { padding: 24px 13px; }
+.cp-admin-navigation > div + div { margin-top: 5px; }
+.cp-admin-navigation > div:last-child { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--admin-line); }
+.cp-admin-navigation :is(a, button) {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  width: 100%;
+  text-align: left;
+  min-height: 46px;
+  padding: 8px 12px;
+  border-radius: 7px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.cp-admin-navigation svg { color: var(--admin-muted); flex-shrink: 0; }
+.cp-admin-subnav { margin: 0 0 8px 20px; padding-left: 8px; border-left: 1px solid var(--admin-line); }
+.cp-admin-subnav a { font-weight: 500; color: var(--admin-muted); min-height: 38px; }
+.cp-admin-navigation :is(a, button):hover, .cp-admin-group[data-selected="true"] {
+  background: var(--admin-hover);
+  color: var(--admin-ink);
+}
+.cp-admin-navigation a[aria-current="page"], .cp-admin-group[data-selected="true"][aria-expanded="false"] {
+  background: var(--admin-active);
+  color: white;
+  font-weight: 600;
+}
+.cp-admin-navigation [aria-current="page"] svg, .cp-admin-group[data-selected="true"][aria-expanded="false"] svg {
+  color: #ffcf48;
+}
+:is(.cp-admin-navigation, .cp-admin-home, .cp-admin-mast) :focus-visible {
+  outline: 3px solid var(--admin-link);
+  outline-offset: 2px;
+}
+
+.cp-admin-mast, .cp-admin-home {
+  width: min(1240px, 100% - clamp(36px, 7vw, 108px));
+  margin-inline: auto;
+}
+.cp-admin-mast {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 105px;
+  padding-block: 10px;
+}
+.cp-admin-heading { flex: 1; min-width: 0; }
+.cp-admin-heading p, .cp-admin-person { font-size: 14px; color: var(--admin-muted); }
+.cp-admin-heading h1 { font-size: clamp(24px, 2.6vw, 31px); overflow-wrap: anywhere; }
+.cp-admin-art {
+  flex: 0 1 325px;
+  height: 85px;
+  background: var(--admin-art) center / contain no-repeat;
+}
+.cp-admin-actions { display: flex; flex: 1.35; align-items: center; justify-content: flex-end; gap: 8px; }
+.cp-admin-mast button {
+  height: 40px;
+  min-width: 40px;
+  color: var(--admin-ink);
+  border-color: var(--admin-line);
+}
+.cp-admin-mast button:not(.cp-admin-exit) { background: var(--admin-panel); }
+.cp-admin-mast button:hover { background: var(--admin-hover); }
+.cp-admin-back { font-weight: 600; }
+.cp-admin-person { max-width: 128px; margin-inline: 8px; }
+@media (max-width: 1450px) {
+  .cp-admin-person { display: none; }
+  .cp-admin-art { flex-basis: 23vw; }
+}
+@media (min-width: 571px) and (max-width: 1230px) {
+  .cp-admin-back { width: 40px; padding: 0; }
+  .cp-admin-back span { display: none; }
+}
+@media (max-width: 790px) {
+  .cp-admin-mast { min-height: 80px; }
+  .cp-admin-art { display: none; }
+}
+@media (max-width: 570px) {
+  .cp-admin-mast { flex-wrap: wrap; gap: 12px; padding-block: 16px; }
+  .cp-admin-actions { flex: none; width: 100%; gap: 5px; }
+  .cp-admin-back { margin-right: auto; font-size: 13px; padding-inline: 8px; }
+}
+@media (max-width: 359px) {
+  .cp-admin-mast button { min-width: 34px; }
+  .cp-admin-actions button:not(.cp-admin-back) { width: 34px; }
+  .cp-admin-back { padding-inline: 5px; font-size: 12px; gap: 4px; }
+}

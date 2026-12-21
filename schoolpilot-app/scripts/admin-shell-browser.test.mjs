@@ -23,7 +23,7 @@ import Boundary from'/src/products/classpilot/components/admin/AdminQueryBoundar
 import Admin from'/src/products/classpilot/pages/Admin.jsx';
 import AdminClasses from'/src/products/classpilot/pages/AdminClasses.jsx';
 import{useAdminShell,useAdminNavigation,useAdminNavigationBlocker}from'/src/products/classpilot/hooks/useAdminNavigation.js';
-import{adminIdentityKey,adminRoute}from'/src/products/classpilot/lib/adminNavigation.js';import'/src/index.css';
+import{adminIdentityKey,adminRoute}from'/src/products/classpilot/lib/adminNavigation.js';import'/src/index.css';import'/src/schoolDay.css';
 const h=React.createElement,params=new URLSearchParams(location.search),mode=params.get('mode')||'guard';
 const initial=params.get('route')||'/classpilot/admin/scheduling?section=school-year';
 history.replaceState({idx:0,key:'fixture-start',usr:{marker:'initial'}},'',initial);
@@ -103,9 +103,23 @@ async function open({ mode = 'guard', route, role, year = 'current', classes = [
     }
     if (url.pathname.endsWith('/admin/teacher-students')) return request.fulfill({ json: { students: [] } });
     if (url.pathname.endsWith('/classpilot/admin/scheduling')) {
-      return request.fulfill({ status: year === 'error' ? 503 : 200, json: year === 'error' ? { error: 'synthetic unavailable' } : {
-        config: { yearStart: year === 'missing' ? null : '2026-08-19', yearEnd: year === 'missing' ? null : '2027-05-28' },
-        revision: 49, schoolLocalToday: '2026-09-27', schoolTimezone: 'America/New_York',
+      if (year === 'error' && requests.filter(pathname => pathname === url.pathname).length === 1) {
+        return request.fulfill({ status: 503, json: { error: 'synthetic unavailable' } });
+      }
+      return request.fulfill({ json: {
+        config: {
+          yearStart: year === 'missing' ? null : '2026-08-19', yearEnd: year === 'missing' ? null : '2027-05-28',
+          dateOverrides: {
+            '2026-12-18': { instructional: true },
+            '2027-01-12': { instructional: false },
+            '2027-01-16': { instructional: true },
+          },
+        },
+        calendar: {
+          '2026-12': { nonInstructionalDates: ['2026-12-11', '2026-12-18', '2026-12-24'] },
+          '2027-01': { nonInstructionalDates: ['2027-01-01'] },
+        },
+        revision: 49, schoolLocalToday: '2026-12-18', schoolTimezone: 'America/New_York',
       } });
     }
     return request.fulfill({ json: {} });
@@ -154,20 +168,31 @@ test('every approved Admin tool is reachable through an expanded group and a reg
   } finally { await page.close(); }
 });
 
-test('actual Overview fetches only school-year readiness and renders desktop/mobile shell', async () => {
+test('Overview shortcuts and desktop/mobile themes reuse the existing scheduling and preference reads', async () => {
   const { page, errors, requests } = await open({ mode: 'overview', route: '/classpilot/admin' });
   try {
     await page.getByText('Current school year', { exact: true }).waitFor();
     assert.equal(await page.getByRole('heading', { level: 1 }).textContent(), 'Overview');
-    // School-year readiness for the Overview, plus the administrator's own dashboard
-    // theme preference for the header quick switch (presentation only).
-    assert.deepEqual([...requests].sort(), ['/api/classpilot/admin/scheduling', '/api/classpilot/teacher/preferences']);
+    const tasks = page.getByRole('region', { name: 'Common tasks' });
+    const links = tasks.getByRole('link');
+    const destinations = ADMIN_NAVIGATION.flatMap(group => group.items);
+    assert.deepEqual(await links.evaluateAll(items => items.map(item => item.getAttribute('href'))),
+      ['staff', 'students', 'classes', 'calendar'].map(id => destinations.find(item => item.id === id).to));
+    assert.equal(await tasks.getByRole('link', { name: /^Students\b/ }).isVisible(), true);
     const nav = page.getByRole('navigation', { name: 'Admin navigation', exact: true });
     await nav.getByRole('button', { name: 'School operations' }).click();
     assert.equal(await nav.getByRole('link', { name: 'Email monitoring' }).isVisible(), true, 'An entitled school can discover setup before enabling monitoring');
     await nav.getByRole('button', { name: 'School operations' }).click();
     await page.screenshot({ path: path.join(artifacts, 'overview-desktop.png'), fullPage: true, animations: 'disabled' });
+    await page.getByRole('button', { name: 'Switch to dark mode' }).click();
+    await page.locator('html.dark').waitFor();
+    await page.screenshot({ path: path.join(artifacts, 'overview-desktop-dark.png'), fullPage: true, animations: 'disabled' });
     await page.setViewportSize({ width: 390, height: 844 });
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    const month = page.getByTestId('admin-overview-calendar');
+    assert.ok((await month.boundingBox()).y > (await links.last().boundingBox()).y, 'The calendar follows common tasks on mobile');
+    await page.getByRole('button', { name: 'Switch to light mode' }).click();
+    await page.locator('html.light').waitFor();
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     await page.screenshot({ path: path.join(artifacts, 'overview-mobile.png'), fullPage: true, animations: 'disabled' });
     await page.getByRole('button', { name: 'Admin menu' }).click();
@@ -175,7 +200,40 @@ test('actual Overview fetches only school-year readiness and renders desktop/mob
     await dialog.getByRole('button', { name: 'Calendar & schedules' }).click();
     await page.screenshot({ path: path.join(artifacts, 'admin-mobile-menu.png'), fullPage: true, animations: 'disabled' });
     await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'hidden' });
     assert.equal(await page.getByRole('button', { name: 'Admin menu' }).evaluate(element => element === document.activeElement), true);
+    assert.deepEqual([...requests].sort(), ['/api/classpilot/admin/scheduling', '/api/classpilot/teacher/preferences']);
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+});
+
+test('Overview counts saved school closures separately from ClassPilot exceptions and opens the selected month', async () => {
+  const { page, errors, requests } = await open({ mode: 'overview', route: '/classpilot/admin' });
+  try {
+    const calendar = page.getByTestId('admin-overview-calendar');
+    await calendar.getByText('3 school closures', { exact: true }).waitFor();
+    const today = calendar.locator('[aria-current="date"]');
+    assert.equal(await today.getAttribute('datetime'), '2026-12-18');
+    const label = await today.getAttribute('aria-label');
+    for (const status of [/today/i, /school closure/i, /ClassPilot makeup day/i]) assert.match(label, status);
+    assert.match(await calendar.innerText(), /ClassPilot makeup day/);
+
+    const previous = calendar.getByRole('button', { name: 'Previous month' });
+    const next = calendar.getByRole('button', { name: 'Next month' });
+    await previous.click();
+    await calendar.getByText('0 school closures', { exact: true }).waitFor();
+    assert.equal(await today.count(), 0);
+    assert.doesNotMatch(await calendar.innerText(), /ClassPilot makeup day/);
+    await next.click();
+    await calendar.getByText('3 school closures', { exact: true }).waitFor();
+    await next.click();
+    await calendar.getByText('1 school closure', { exact: true }).waitFor();
+    // A ClassPilot-only closure and Saturday makeup day leave the school total intact.
+    assert.match(await calendar.innerText(), /Closed for ClassPilot/);
+    assert.match(await calendar.innerText(), /ClassPilot makeup day/);
+    assert.deepEqual([...requests].sort(), ['/api/classpilot/admin/scheduling', '/api/classpilot/teacher/preferences']);
+    await calendar.getByRole('link', { name: /Open calendar/i }).click();
+    await page.waitForURL(`${base}/classpilot/admin/scheduling?section=calendar&month=2027-01`);
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
 });
@@ -186,6 +244,14 @@ test('Overview distinguishes missing school-year dates from a failed read', asyn
     try {
       await page.getByText(year === 'missing' ? 'School year needs dates' : 'School-year dates could not be loaded. This does not mean they are missing.', { exact: true }).waitFor();
       assert.equal(await page.getByText(year === 'missing' ? 'School-year dates could not be loaded. This does not mean they are missing.' : 'School year needs dates', { exact: true }).count(), 0);
+      if (year === 'error') {
+        assert.equal(await page.getByText('0 school closures', { exact: true }).count(), 0);
+        await page.getByRole('button', { name: 'Retry school-year dates' }).click();
+        await page.getByText('Current school year', { exact: true }).waitFor();
+      } else {
+        assert.equal(await page.getByRole('link', { name: 'Review school-year dates' }).isVisible(), true);
+      }
+      await page.getByTestId('admin-overview-calendar').getByText('3 school closures', { exact: true }).waitFor();
       assert.deepEqual(errors, []);
     } finally { await page.close(); }
   }

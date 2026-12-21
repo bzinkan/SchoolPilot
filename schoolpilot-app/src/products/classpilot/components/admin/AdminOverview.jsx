@@ -1,17 +1,51 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
-import { ArrowRight, CalendarDays, CheckCircle2, CircleAlert, GraduationCap, Users } from "lucide-react";
+import { ArrowRight, Backpack, CalendarDays, CheckCircle2, CircleAlert, Clock, GraduationCap, Users } from "lucide-react";
 import { apiRequest } from "../../../../lib/queryClient";
 import { Button } from "../../../../components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "../../../../components/ui/card";
 import { formatSchoolDate, schoolYearSummary } from "../../lib/adminSchoolYear";
+import AdminOverviewCalendar from "./AdminOverviewCalendar";
+import "./AdminOverview.css";
 
-const schoolYearPath = "/classpilot/admin/scheduling?section=school-year";
 const shortcuts = [
-  { title: "Staff accounts", detail: "Manage staff roles and accounts", path: "/classpilot/admin?tab=staff", Icon: Users },
-  { title: "Classes", detail: "Teachers, rosters, and class assignments", path: "/classpilot/admin/classes", Icon: GraduationCap },
-  { title: "Calendar", detail: "Holidays and school closures", path: "/classpilot/admin/scheduling?section=calendar", Icon: CalendarDays },
+  { title: "Staff accounts", detail: "Manage staff roles and account access.", path: "/classpilot/admin?tab=staff", Icon: Users },
+  { title: "Students", detail: "Find a student or update a roster.", path: "/classpilot/students", Icon: Backpack },
+  { title: "Classes", detail: "Manage classes and teacher assignments.", path: "/classpilot/admin/classes", Icon: GraduationCap },
+  { title: "Calendar", detail: "Set holidays and school closures.", path: "/classpilot/admin/scheduling?section=calendar", Icon: CalendarDays },
 ];
+
+function zoneLabel(timeZone) {
+  try {
+    const formatter = new Intl.DateTimeFormat("en-US", { timeZone, timeZoneName: "longGeneric" });
+    return formatter.formatToParts().find(part => part.type === "timeZoneName")?.value || timeZone;
+  } catch {
+    return timeZone;
+  }
+}
+
+function SchoolYear({ data, schoolTimezone }) {
+  const year = schoolYearSummary(data.config, data.schoolLocalToday);
+  const needsAttention = ["missing", "invalid", "ended"].includes(year.status);
+  const StatusIcon = needsAttention || year.status === "unknown" ? CircleAlert : CheckCircle2;
+  const timezone = data.schoolTimezone || schoolTimezone;
+
+  return <section className="cp-admin-year" data-warning={needsAttention} aria-label="School year">
+    <StatusIcon size={20} aria-hidden="true" />
+    <div className="cp-admin-year-info">
+      <strong>{year.label}</strong>
+      {year.start && <span className="cp-admin-dates">
+        <time dateTime={year.start}>{formatSchoolDate(year.start)}</time> – <time dateTime={year.end}>{formatSchoolDate(year.end)}</time>
+      </span>}
+      {timezone && <span className="cp-admin-zone" title={timezone}>
+        <Clock size={15} aria-hidden="true" /><span className="sr-only">School timezone </span>{zoneLabel(timezone)}
+      </span>}
+      {year.status !== "current" && <p>{year.detail}</p>}
+    </div>
+    <Link to="/classpilot/admin/scheduling?section=school-year">
+      {needsAttention ? "Review school-year dates" : "Open School year"}<ArrowRight size={16} aria-hidden="true" />
+    </Link>
+  </section>;
+}
 
 export default function AdminOverview({ schoolId, viewerId, schoolTimezone }) {
   const scheduling = useQuery({
@@ -21,33 +55,27 @@ export default function AdminOverview({ schoolId, viewerId, schoolTimezone }) {
     retry: false,
     refetchOnWindowFocus: true,
   });
-  const year = schoolYearSummary(scheduling.data?.config, scheduling.data?.schoolLocalToday);
-  const needsAttention = ["missing", "invalid", "ended"].includes(year.status);
-  return <div className="space-y-8" data-testid="admin-overview">
-    <p className="max-w-2xl text-muted-foreground">Manage your school from one workspace. Start with the school year, or open a common task below.</p>
-    <Card>
-      <CardHeader><CardTitle className="flex items-center gap-2"><CalendarDays className="size-5" aria-hidden="true" />School year</CardTitle></CardHeader>
-      <CardContent className="space-y-4">
-        {scheduling.isPending ? <p role="status">Loading school-year dates…</p> : scheduling.isError ? <div role="alert" className="space-y-3">
+  const retry = () => scheduling.refetch();
+  const ready = scheduling.isSuccess && scheduling.data;
+
+  return <div className="cp-admin-overview" data-testid="admin-overview">
+    {scheduling.isPending ? <p className="cp-admin-year" role="status">Loading school-year dates…</p> :
+      ready ? <SchoolYear data={scheduling.data} schoolTimezone={schoolTimezone} /> :
+        <div role="alert" className="cp-admin-year" data-warning="true">
           <p>School-year dates could not be loaded. This does not mean they are missing.</p>
-          <Button variant="outline" onClick={() => scheduling.refetch()}>Retry school-year dates</Button>
-        </div> : <>
-          <div className="flex items-start gap-3">
-            {needsAttention ? <CircleAlert className="mt-1 size-5 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" /> : <CheckCircle2 className="mt-1 size-5 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />}
-            <div className="space-y-1"><p className="font-semibold">{year.label}</p>
-              {year.start && <p className="text-xl font-semibold tracking-tight"><time dateTime={year.start}>{formatSchoolDate(year.start)}</time> – <time dateTime={year.end}>{formatSchoolDate(year.end)}</time></p>}
-              <p className="text-sm text-muted-foreground">{year.detail}</p>
-              <p className="text-sm text-muted-foreground">School timezone: {scheduling.data?.schoolTimezone || schoolTimezone}</p>
-            </div>
-          </div>
-          <Button asChild variant={needsAttention ? "default" : "outline"}><Link to={schoolYearPath}>{needsAttention ? "Review school-year dates" : "Open School year"}<ArrowRight className="ml-2 size-4" aria-hidden="true" /></Link></Button>
-        </>}
-      </CardContent>
-    </Card>
-    <section aria-labelledby="admin-common-tasks"><h2 id="admin-common-tasks" className="mb-4 text-lg font-semibold">Common tasks</h2>
-      <div className="grid gap-3 sm:grid-cols-2">{shortcuts.map(({ title, detail, path, Icon }) => <Link key={path} to={path} className="flex min-w-0 items-center gap-4 rounded-lg border bg-card p-5 transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-        <Icon className="size-5 shrink-0 text-primary" aria-hidden="true" /><span className="min-w-0 flex-1"><span className="block font-semibold">{title}</span><span className="mt-1 block text-sm text-muted-foreground">{detail}</span></span><ArrowRight className="size-4 shrink-0" aria-hidden="true" />
-      </Link>)}</div>
-    </section>
+          <Button variant="outline" onClick={retry}>Retry school-year dates</Button>
+        </div>}
+
+    <div className="cp-admin-columns">
+      <section aria-labelledby="admin-common-tasks" className="cp-admin-tasks">
+        <h2 id="admin-common-tasks">Common tasks</h2>
+        {shortcuts.map(({ title, detail, path, Icon }) => <Link key={path} to={path}>
+          <span className="cp-admin-task-icon"><Icon size={23} aria-hidden="true" /></span>
+          <span><strong>{title}</strong><small>{detail}</small></span>
+          <ArrowRight className="ml-auto shrink-0" size={18} aria-hidden="true" />
+        </Link>)}
+      </section>
+      {ready && <AdminOverviewCalendar key={JSON.stringify([schoolId, viewerId])} data={scheduling.data} retry={retry} />}
+    </div>
   </div>;
 }
