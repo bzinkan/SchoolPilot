@@ -156,7 +156,7 @@ const cases = [
     persona: personas.anonymous,
     assertion: async (page) => {
       await page
-        .getByRole('heading', { level: 1, name: 'From the first bell to the pickup line.' })
+        .getByRole('heading', { level: 1, name: 'School management tools that work together' })
         .waitFor({ state: 'visible' });
       await page.getByRole('link', { name: 'Sign in', exact: true }).waitFor();
       const products = page.getByRole('region', { name: 'A day with SchoolPilot' });
@@ -220,7 +220,7 @@ const cases = [
     persona: personas.unlicensedTeacher,
     assertion: async (page) => {
       await page
-        .getByRole('heading', { level: 1, name: 'From the first bell to the pickup line.' })
+        .getByRole('heading', { level: 1, name: 'School management tools that work together' })
         .waitFor({ state: 'visible' });
     },
     surface: 'homepage fallback for authenticated user without a licensed dashboard',

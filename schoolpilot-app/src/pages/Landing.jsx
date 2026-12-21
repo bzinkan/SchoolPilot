@@ -144,7 +144,7 @@ export default function SchoolpilotLanding() {
         <section className="sd-sky" aria-labelledby="sd-title">
           <div className="sd-wrap sd-hero">
             <div className="sd-intro">
-              <h1 id="sd-title">From the first bell<br /> to the pickup line.</h1>
+              <h1 id="sd-title">School management tools that work together</h1>
               <p>See what’s open on student Chromebooks, who’s out on a hall pass and whose ride just pulled up.</p>
               {SHOW_MARKETING && <p>Classroom monitoring, digital hall passes, and dismissal management for K–12 schools.</p>}
             </div>
