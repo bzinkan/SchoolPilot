@@ -18,9 +18,10 @@ process.env.SCHEDULER_ENABLED = "false";
 const { db, pool, sessionPool } = await import("../src/db.js");
 const { productLicenses, schoolMemberships, schools } = await import("../src/schema/core.js");
 const { students } = await import("../src/schema/students.js");
-const { auditLogs } = await import("../src/schema/shared.js");
+const { auditLogs, schoolInquiries } = await import("../src/schema/shared.js");
 const { schoolSeatInvoices, schoolSeatOverages } = await import("../src/schema/schoolSeats.js");
 const { calculateInvoice } = await import("../src/config/pricing.js");
+const { newApplication, readApplication, review } = await import("../src/services/onboardingPolicy.js");
 const { runWithTenantContext } = await import("../src/middleware/tenantContext.js");
 const { schedulerPool, schedulerLockPool } = await import("../src/services/schedulerDb.js");
 const { setStripeClientForTests } = await import("../src/services/stripeClient.js");
@@ -129,6 +130,36 @@ const yearlyPaid = (schoolId: string, studentCount: number) => deliver("invoice.
   metadata: { schoolId, studentCount: String(studentCount), products: "PASSPILOT" },
 });
 
+/** Gives a school the approved, paid onboarding order that renews on its plan's end date. */
+async function onboardedOrder(schoolId: string, studentCount: number) {
+  const domain = `campus-${schoolId}.example`;
+  const state = newApplication(readApplication({
+    schoolName: "Onboarded fixture", contactName: "Made-up Contact", contactEmail: `it@${domain}`, domain,
+    studentDomain: domain, billingEmail: `office@${domain}`, studentCount, products: ["PASSPILOT"],
+  }));
+  state.emailVerified = true;
+  review(state, "test-owner", { decision: "approved", version: state.quote.version, evidence: "Checked in a local fixture" });
+  const { school } = await readSchool(schoolId);
+  assert.ok(school.stripeCustomerId);
+  Object.assign(state, {
+    schoolId, stripeCustomerId: school.stripeCustomerId, invoiceQuoteVersion: state.quote.version,
+    invoiceId: `in_first_${schoolId}`, renewalInvoiceId: `in_renewal_${schoolId}`,
+    paidAt: "2026-06-01T15:00:00.000Z", termStart: "2026-06-01T15:00:00.000Z", renewalAt: PLAN_ENDS.toISOString(),
+  });
+  await asSystem(() => db.insert(schoolInquiries).values({
+    id: state.id, schoolId, schoolName: state.schoolName, contactName: state.contactName,
+    contactEmail: state.contactEmail, domain, onboarding: state,
+  }));
+  return {
+    id: state.renewalInvoiceId, object: "invoice", customer: state.stripeCustomerId, status: "paid",
+    currency: "usd", total: state.quote.totalCents, amount_paid: state.quote.totalCents, amount_remaining: 0,
+    metadata: {
+      schoolId, purpose: "renewal", onboardingId: state.id, quoteVersion: state.quote.version,
+      studentCount: String(studentCount), products: "PASSPILOT", renewalFor: PLAN_ENDS.toISOString(),
+    },
+  };
+}
+
 const scan = (now: Date) => asSystem(() => seatService.runSeatBillingScan(db, now));
 const seatsOf = async (schoolId: string) => {
   const seats = await asSystem(() => seatService.getSchoolSeats(schoolId));
@@ -194,6 +225,7 @@ after(async () => {
         await db.delete(schoolSeatInvoices).where(eq(schoolSeatInvoices.schoolId, id));
         await db.delete(schoolSeatOverages).where(eq(schoolSeatOverages.schoolId, id));
         await db.delete(auditLogs).where(eq(auditLogs.schoolId, id));
+        await db.delete(schoolInquiries).where(eq(schoolInquiries.schoolId, id));
         await db.delete(students).where(eq(students.schoolId, id));
         await db.delete(productLicenses).where(eq(productLicenses.schoolId, id));
         await db.delete(schoolMemberships).where(eq(schoolMemberships.schoolId, id));
@@ -618,6 +650,28 @@ describe("never billing an extra student twice", { concurrency: false }, () => {
     await yearlyPaid(id, 205);
     const seats = await seatsOf(id);
     assert.deepEqual([seats.seatsPaid, seats.over, seats.extrasBilled, seats.extrasToBill], [205, 7, 0, 7]);
+  });
+
+  it("returns an onboarded school to its approved order when it renews", async () => {
+    const { id, stripeId } = await sentSchool("onboarded");
+    const renewal = await onboardedOrder(id, 200);
+    await deliver("invoice.paid", stripe.pay(stripeId));
+    assert.equal((await readSchool(id)).school.maxLicenses, 212);
+    await addStudents(id, 3);
+    await scan(DECEMBER_END);
+    assert.equal((await invoicesOf(id))[1]!.status, "prepared");
+
+    // The renewal bills the 200 approved students, so the other 15 are extras again.
+    await deliver("invoice.paid", renewal);
+    await deliver("invoice.paid", renewal);
+    const { school } = await readSchool(id);
+    assert.equal(school.maxLicenses, 200);
+    assert.equal(school.activeUntil?.toISOString(), "2028-06-01T15:00:00.000Z");
+    assert.deepEqual((await invoicesOf(id)).map((row) => row.status), ["paid", "discarded"]);
+    // Paid early, so 13 months are left, but the first is in the term already billed.
+    await scan(new Date("2027-05-01T00:30:00.000Z"));
+    const next = (await invoicesOf(id))[2]!;
+    assert.deepEqual([next.billingMonth, next.status, next.extraStudents, next.monthsLeft], ["2027-04", "prepared", 15, 12]);
   });
 
   it("counts the students again after an invoice is voided", async () => {

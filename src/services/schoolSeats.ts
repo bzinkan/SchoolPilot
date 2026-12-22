@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNull, lt, sql } from "drizzle-orm";
 import db from "../db.js";
 import { productLicenses, schools } from "../schema/core.js";
 import { students } from "../schema/students.js";
@@ -155,9 +155,24 @@ async function closeSeatMonth(
       .where(eq(schoolSeatOverages.schoolId, schoolId));
     if (seats.extrasToBill === 0) return false;
 
-    const monthsLeft = seats.planEndsAt
+    let monthsLeft = seats.planEndsAt
       ? wholeMonthsLeft(billingMonth, seats.planEndsAt, seats.timeZone)
       : null;
+    if (seats.planEndsAt && monthsLeft !== null && monthsLeft > 12) {
+      // A renewal paid early leaves the old term running. Extras already billed
+      // to the end of that term owe only the new year.
+      const [oldTerm] = await tx
+        .select({ id: schoolSeatInvoices.id })
+        .from(schoolSeatInvoices)
+        .where(and(
+          eq(schoolSeatInvoices.schoolId, schoolId),
+          inArray(schoolSeatInvoices.status, ["sending", "sent", "paid"]),
+          gt(schoolSeatInvoices.planEndsAt, now),
+          lt(schoolSeatInvoices.planEndsAt, seats.planEndsAt)
+        ))
+        .limit(1);
+      if (oldTerm) monthsLeft = 12;
+    }
     if (monthsLeft !== null && monthsLeft <= MONTHS_LEFT_TO_RENEWAL) return false;
 
     const licenses = await tx
