@@ -67,6 +67,7 @@ const GoPilotLanding = lazy(() => import('./pages/products/GoPilotLanding'));
 
 // Get Started (lazy-loaded, public)
 const GetStarted = lazy(() => import('./pages/GetStarted'));
+const Onboarding = lazy(() => import('./pages/onboarding/Onboarding'));
 
 // Legal pages (lazy-loaded, public)
 const TermsOfService = lazy(() => import('./pages/legal/TermsOfService'));
@@ -221,7 +222,8 @@ function AppRoutes() {
     );
   }
 
-  if (user && schoolSelectionRequired && !activeMembership) {
+  const publicApplication = !isNative && location.pathname === '/onboarding';
+  if (user && schoolSelectionRequired && !activeMembership && !publicApplication) {
     return <SchoolSelectionGate />;
   }
 
@@ -243,6 +245,7 @@ function AppRoutes() {
               element={user && defaultDest !== '/' ? <Navigate to={defaultDest} replace /> : <Landing />}
             />
             <Route path="/get-started" element={<GetStarted />} />
+            <Route path="/onboarding" element={<Onboarding />} />
             <Route path="/products/classpilot" element={<ClassPilotLanding />} />
             <Route path="/products/passpilot" element={<PassPilotLanding />} />
             <Route path="/products/gopilot" element={<GoPilotLanding />} />

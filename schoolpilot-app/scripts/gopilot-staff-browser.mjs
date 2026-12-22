@@ -266,13 +266,17 @@ async function testArrivals(browser) {
     await page.getByText('Noah Walker', { exact: true }).waitFor();
     await page.getByRole('checkbox').check();
     await page.getByRole('button', { name: 'Add selected arrivals' }).click();
+    // The same student name is visible in search before the arrival is saved.
+    await page.getByPlaceholder('Student, family, or car number').waitFor({ state: 'hidden' });
     await page.getByText('Noah Walker', { exact: true }).waitFor();
     assert.deepEqual(arrivals[1], { source: 'staff_search', studentIds: ['student-no-car'] });
 
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.getByRole('button', { name: 'Search arrivals' }).first().waitFor({ state: 'visible' });
-    await page.keyboard.press('Tab');
-    assert.notEqual(await page.evaluate(() => document.activeElement?.tagName), 'BODY');
+    const searchArrivals = page.getByRole('button', { name: 'Search arrivals' }).first();
+    await searchArrivals.waitFor({ state: 'visible' });
+    // Start in the mobile form instead of inheriting the closed desktop dialog's tab position.
+    await page.getByPlaceholder('e.g. 142').first().press('Tab');
+    assert.ok(await searchArrivals.evaluate(button => button === document.activeElement));
   } finally {
     await context.close();
   }

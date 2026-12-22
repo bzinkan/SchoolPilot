@@ -242,6 +242,7 @@ export async function createStaffIdentityForSchool(options: {
   allowGlobalIdentityAttachment?: boolean;
   audit: StaffIdentityAuditActor;
   auditAction?: string;
+  database?: typeof db;
 }): Promise<{
   user: User;
   membership: SchoolMembership;
@@ -253,7 +254,7 @@ export async function createStaffIdentityForSchool(options: {
   const names = nameParts({ ...options, email });
   const password = options.password ? await hashPassword(options.password) : null;
   try {
-    const result = await db.transaction(async (tx) => {
+    const result = await (options.database ?? db).transaction(async (tx) => {
       const transactionDb = tx as unknown as typeof db;
       await takeStaffIdentityLocks(transactionDb, [
         staffIdentityNameLockKey(options.schoolId, normalizeStaffName(names.displayName)),

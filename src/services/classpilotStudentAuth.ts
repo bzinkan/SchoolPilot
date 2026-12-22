@@ -1,5 +1,6 @@
 import type { Request, Response } from "express";
 import crypto from "crypto";
+import { enrollmentPolicyKeys } from "./classpilotEnrollmentPolicy.js";
 import { and, eq } from "drizzle-orm";
 import db from "../db.js";
 import type { Student } from "../schema/students.js";
@@ -99,14 +100,20 @@ function enrollmentKeyMatches(expected: string | null | undefined, providedRaw: 
 export function validateEnrollmentKeyForSettings(
   settings: Awaited<ReturnType<typeof getSettingsForSchool>>,
   provided: unknown,
-  options: { requireConfiguredKey?: boolean } = {}
+  options: { requireConfiguredKey?: boolean; allowAssignedProfile?: boolean } = {}
 ): { ok: true } | { ok: false; status: number; error: string } {
   const hasConfiguredKey = !!settings?.enrollmentKey;
   if (options.requireConfiguredKey && !hasConfiguredKey) {
     return { ok: false, status: 403, error: "Shared sign-in is not configured for this school" };
   }
   if (settings?.enrollmentKeyRequired || options.requireConfiguredKey || hasConfiguredKey) {
-    if (!enrollmentKeyMatches(settings?.enrollmentKey, provided)) {
+    const keys = enrollmentPolicyKeys(settings?.schoolId ?? "", settings?.enrollmentKey);
+    const expected = "assignedKey" in keys
+      ? options.allowAssignedProfile && typeof provided === "string" && provided.startsWith("O2A.")
+        ? keys.assignedKey
+        : keys.sharedKey
+      : keys.key;
+    if (!enrollmentKeyMatches(expected, provided)) {
       return { ok: false, status: 401, error: "Invalid or missing enrollment key" };
     }
   }
