@@ -2652,6 +2652,9 @@ test('terminal read denials stop clock and lifecycle replay and recover only aft
     await aggregatePage.clock.fastForward(1000);
     const reconciliationsBefore = aggregate.requests.length;
     await lifecycleBurst(aggregatePage);
+    await waitUntil(() => aggregate.requests.length > reconciliationsBefore,
+      'a lifecycle burst triggers reconciliation after the checked retry');
+    // Keep the quiet period after the first request to catch duplicate reads.
     await settle();
     assert.equal(aggregate.requests.length, reconciliationsBefore + 1);
     assert.deepEqual(aggregateHarness.pageErrors, []);

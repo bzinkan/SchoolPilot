@@ -260,7 +260,11 @@ test('admin incident composer uses one discard prompt and retains the draft if c
     await page.getByText('Synthetic cancellation interruption', { exact: false }).waitFor();
     assert.equal(await page.getByRole('dialog', { name: 'Add incident' }).count(), 1);
     await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    const discardRetry = page.waitForResponse(response =>
+      response.request().method() === 'DELETE' && new URL(response.url()).pathname.endsWith('/draft-a/draft')
+    );
     await page.getByRole('button', { name: 'Discard changes and leave' }).click();
+    assert.ok((await discardRetry).ok());
     await page.getByRole('dialog', { name: 'Add incident' }).waitFor({ state: 'hidden' });
     const deletions = requests.filter(row => row.method === 'DELETE'); assert.equal(deletions.length, 2); assert.deepEqual(deletions[0].body, deletions[1].body);
     assert.deepEqual(errors, []);

@@ -1282,7 +1282,14 @@ test("PassPilot canonical classes use the persisted source and preserve the lega
       "the claim dialog must not offer a class picker",
     );
     await canonicalPage.getByTestId("input-kiosk-claim-code").fill("222333");
+    // The previous claim's toast may still be visible. Wait for this claim.
+    const classlessClaim = canonicalPage.waitForResponse(response =>
+      response.request().method() === "POST" &&
+      new URL(response.url()).pathname === "/api/passpilot/kiosk/sessions/claim"
+    );
     await canonicalPage.getByTestId("button-submit-kiosk-claim").click();
+    assert.ok((await classlessClaim).ok());
+    await canonicalPage.getByTestId("input-kiosk-claim-code").waitFor({ state: "hidden" });
     await canonicalPage.waitForFunction(() => document.body.textContent.includes("Kiosk Claimed"));
     assert.deepEqual(canonicalState.kioskClaims[2], { claimCode: "222333" });
     // The classless kiosk appears under Active kiosks with no class.

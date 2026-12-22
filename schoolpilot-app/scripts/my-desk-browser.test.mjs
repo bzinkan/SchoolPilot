@@ -180,7 +180,15 @@ test('notes can be filed, filtered, pinned, edited, exported and explicitly dele
     const download = t.page.waitForEvent('download'); await t.page.getByRole('button', { name: 'Export CSV' }).click(); assert.equal((await download).suggestedFilename(), 'My-Desk-notes.csv');
     assert(t.requests.some(item => item.path.endsWith('/export') && item.query.q === 'Follow up'));
     await t.page.getByRole('article').getByRole('button', { name: 'Delete', exact: true }).click(); await t.page.getByRole('button', { name: 'Keep note' }).click(); assert.equal(t.state.notes[0].status, 'active');
-    await t.page.getByRole('article').getByRole('button', { name: 'Delete', exact: true }).click(); await t.page.getByRole('button', { name: 'Delete note', exact: true }).click(); await t.page.getByRole('article').waitFor({ state: 'hidden' }); assert.equal(t.state.notes[0].status, 'deleted'); assert.deepEqual(t.errors, []);
+    await t.page.getByRole('article').getByRole('button', { name: 'Delete', exact: true }).click();
+    const deleteSavedNote = t.page.waitForResponse(response =>
+      response.request().method() === 'DELETE' && new URL(response.url()).pathname.endsWith('/notes/saved')
+    );
+    await t.page.getByRole('button', { name: 'Delete note', exact: true }).click();
+    assert.ok((await deleteSavedNote).ok());
+    await t.page.getByRole('article').waitFor({ state: 'hidden' });
+    assert.equal(t.state.notes[0].status, 'deleted');
+    assert.deepEqual(t.errors, []);
   } finally { await t.page.close(); }
 });
 
