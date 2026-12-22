@@ -328,6 +328,17 @@ router.post(
         });
       }
 
+      // Stripe takes a credit only as a plain amount, not as a unit price.
+      for (const adjustment of pricing.adjustmentItems) {
+        await stripe.invoiceItems.create({
+          customer: customerId,
+          invoice: invoice.id,
+          currency: "usd",
+          amount: adjustment.totalCents,
+          description: adjustment.description,
+        });
+      }
+
       // Finalize and send
       const finalizedInvoice = await stripe.invoices.finalizeInvoice(invoice.id);
       await stripe.invoices.sendInvoice(invoice.id);
@@ -344,6 +355,7 @@ router.post(
           studentCount,
           products: invoiceProducts,
           addonItems: pricing.addonItems,
+          adjustmentItems: pricing.adjustmentItems,
           discountRate: pricing.discountRate,
         },
       });

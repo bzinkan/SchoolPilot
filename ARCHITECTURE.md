@@ -411,7 +411,7 @@ worker and migration roles.
 ### Billing & Stripe Integration
 Pricing is defined in `src/config/pricing.ts` (backend) and mirrored in `schoolpilot-app/src/shared/utils/pricing.js` (frontend). Keep both in sync when changing prices.
 
-Use the current shared pricing sources for per-student tiers.
+Use the current shared pricing sources for per-student tiers. `perStudentRateDollars` is the price per student; `calculateInvoice` adds what belongs to a yearly order only, the $99 minimum and the one-app cap, as `adjustmentItems` with a line each on the invoice.
 
 **Invoice flow** Super admins send manual invoices from SchoolDetail page → `POST /super-admin/schools/:id/send-invoice` → creates per-product Stripe line items + discount → Stripe emails the school → school pays via hosted invoice → `invoice.paid` webhook activates school and extends product license expiry.
 
