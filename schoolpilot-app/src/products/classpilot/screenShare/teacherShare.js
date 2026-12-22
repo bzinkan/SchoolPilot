@@ -25,7 +25,7 @@ const plain = (error, fallback) => {
   return typeof data?.error === 'string' && (status < 500 || status === 503) ? data.error : fallback;
 };
 
-export function createTeacherShare(request) {
+export function createTeacherShare(request, lastWord) {
   let state = IDLE;
   let live = null; // { stream, peer, shareId, schoolId, timer, heardAt, sentAt }
   const listeners = new Set();
@@ -163,7 +163,7 @@ export function createTeacherShare(request) {
     /** The page is closing: one last word, sent even as it goes. */
     leave() {
       const share = letGo();
-      if (share?.shareId) void post(share, `/${share.shareId}/stop`, {}, { adapter: 'fetch', fetchOptions: { keepalive: true } }).catch(() => {});
+      if (share?.shareId) lastWord(`/classpilot/screen-shares/${share.shareId}/stop`, { 'X-School-Id': share.schoolId });
       if (share) set({ status: 'ended', message: ENDED.stopped });
     },
     dismiss() { if (state.status === 'ended') set(IDLE); },

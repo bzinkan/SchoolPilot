@@ -124,6 +124,9 @@ export function installApiRoutingGuard() {
 
 const baseURL = getApiBaseURL({ isNative });
 
+// We send our own X-CSRF-Token. Looking for axios's XSRF-TOKEN cookie would only delay each request.
+axios.defaults.xsrfCookieName = '';
+
 const api = axios.create({
   baseURL,
   headers: { 'Content-Type': 'application/json' },
@@ -166,6 +169,19 @@ async function ensureCsrfToken() {
     .catch(() => null)
     .finally(() => { _csrfFetchPromise = null; });
   return _csrfFetchPromise;
+}
+
+// One last word from a page that is closing. It has to leave at once: anything
+// that waits, even briefly, may never be sent. The answer is not read.
+export function postAsPageCloses(path, headers = {}) {
+  const url = `${baseURL}${path}`;
+  if (!isNative) assertSafeWebApiRequest(url);
+  fetch(url, { method: 'POST', keepalive: true, credentials: isNative ? 'same-origin' : 'include', body: '{}', headers: {
+    'Content-Type': 'application/json',
+    ...(_token ? { Authorization: `Bearer ${_token}` } : {}),
+    ...(!_token && _csrfToken ? { 'X-CSRF-Token': _csrfToken } : {}),
+    ...headers,
+  } }).catch(() => {});
 }
 
 // Clear CSRF token on logout — caller should invoke when session ends

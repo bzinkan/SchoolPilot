@@ -165,6 +165,8 @@ async function classPage(studentIds, { signedOut = [], focused = [], lateSignIn 
     socket.onMessage((message) => {
       const parsed = JSON.parse(message);
       if (parsed.type === 'auth') socket.send(JSON.stringify({ type: 'auth-success' }));
+      // Unanswered, the Dashboard drops this socket after five seconds and a slow run loses its next event.
+      if (parsed.type === 'ping') socket.send(JSON.stringify({ type: 'pong' }));
       if (parsed.type === 'subscribe-session') {
         socket.send(JSON.stringify({ type: 'session-subscription-success', sessionId: parsed.sessionId, teachingSessionId: parsed.sessionId, requestId: parsed.requestId }));
       }

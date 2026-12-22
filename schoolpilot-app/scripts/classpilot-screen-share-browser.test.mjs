@@ -71,7 +71,7 @@ before(async () => {
   vite = await createServer({ root, logLevel: 'error', cacheDir: `node_modules/.vite-screen-share-${process.pid}`, server: { host: '127.0.0.1', port: 0 },
     plugins: [{ name: 'screen-share-harness', configureServer(server) {
       server.middlewares.use(async (req, res, next) => {
-        if (req.url?.endsWith('/stop')) { lastWords.push(req.url); res.statusCode = 200; return res.end('{}'); }
+        if (req.url?.endsWith('/stop')) { lastWords.push({ url: req.url, headers: req.headers }); res.statusCode = 200; return res.end('{}'); }
         if (!req.url?.startsWith('/__screen_share')) return next();
         res.setHeader('content-type', 'text/html');
         return res.end(await server.transformIndexHtml(req.url, `<html><body><div id="root"></div><script type="module">${entry}</script></body></html>`));
@@ -276,7 +276,9 @@ test('a closing or reloading page still tells the server, even as it goes', asyn
       await leave(page);
       for (let tries = 0; tries < 30 && lastWords.length === 0; tries += 1) await new Promise((resolve) => { setTimeout(resolve, 100); });
       assert.equal(lastWords.length, 1, 'the last word reached the server');
-      assert.match(lastWords[0], /\/screen-shares\/share-a\/stop$/);
+      assert.match(lastWords[0].url, /\/api\/classpilot\/screen-shares\/share-a\/stop$/);
+      assert.equal(lastWords[0].headers['x-csrf-token'], 'synthetic');
+      assert.equal(lastWords[0].headers['x-school-id'], 'school-a');
     } finally { await close(); }
   }
 });

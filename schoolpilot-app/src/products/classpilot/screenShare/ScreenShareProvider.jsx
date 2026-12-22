@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { MonitorUp, X } from 'lucide-react';
 import { beforeSignOut } from '../../../lib/beforeSignOut';
 import { apiRequest } from '../../../lib/queryClient';
+import { postAsPageCloses } from '../../../shared/utils/api';
 import { Button } from '../../../components/ui/button';
 import { createTeacherShare, shareStudents } from './teacherShare';
 import { ScreenShareContext } from './useScreenShare';
@@ -9,7 +10,7 @@ import { ScreenShareContext } from './useScreenShare';
 // Mounted above the pages: a teacher can move round ClassPilot while sharing,
 // and the bar with Stop is always on the screen.
 export default function ScreenShareProvider({ viewerId, children }) {
-  const [teacher] = useState(() => createTeacherShare(apiRequest));
+  const [teacher] = useState(() => createTeacherShare(apiRequest, postAsPageCloses));
   const share = useSyncExternalStore(teacher.subscribe, teacher.getState);
   const sharing = share.status === 'starting' || share.status === 'live';
 
