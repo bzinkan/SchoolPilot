@@ -332,9 +332,6 @@ async function testClassPilot() {
   await test("ClassPilot", "POST", "/super-admin/stop-impersonate", [200, 404], "CP stop impersonate");
   await test("ClassPilot", "GET", "/super-admin/admin-emails", [200, 404], "CP admin emails");
 
-  // Billing (CP calls /checkout/*)
-  await test("ClassPilot", "POST", "/checkout/create-session", [200, 503, 404], "CP Stripe checkout");
-
   // School inquiries
   await test("ClassPilot", "POST", "/admin/school-inquiries", [200, 400, 404], "CP school inquiry");
 

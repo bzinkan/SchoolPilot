@@ -416,7 +416,7 @@ Use the current shared pricing sources for per-student tiers.
 **Invoice flow** Super admins send manual invoices from SchoolDetail page → `POST /super-admin/schools/:id/send-invoice` → creates per-product Stripe line items + discount → Stripe emails the school → school pays via hosted invoice → `invoice.paid` webhook activates school and extends product license expiry.
 
 **Webhook Events Handled** (`src/routes/admin/billing.ts`):
-- `checkout.session.completed` — activates school after checkout
+- `checkout.session.completed` — records the payment for manual review; does not change the plan (self-serve checkout was removed, plans activate through invoices)
 - `invoice.paid` — activates school, sets planTier, extends product licenses
 - `invoice.payment_failed` — sets planStatus to `past_due`
 - `customer.subscription.deleted` — sets planStatus to `canceled`

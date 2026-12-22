@@ -6,7 +6,6 @@ import {
   updateSchool,
   getProductLicenses,
 } from "../../services/storage.js";
-import { userBelongsToSchool } from "../../services/passpilotAccess.js";
 import { logAudit } from "../../services/audit.js";
 import { calculateInvoice, PRODUCT_PRICING, type ProductKey } from "../../config/pricing.js";
 
@@ -30,64 +29,6 @@ async function getStripe() {
   const Stripe = (await import("stripe")).default;
   return new Stripe(stripeKey);
 }
-
-// POST /api/checkout/create-session - Create Stripe checkout session (requires auth)
-router.post("/checkout/create-session", authenticate, async (req, res, next) => {
-  try {
-    const stripe = await getStripe();
-    if (!stripe) {
-      return res.status(503).json({ error: "Stripe not configured" });
-    }
-
-    const { schoolName, billingEmail, schoolId, studentCount } = req.body;
-
-    if (!billingEmail) {
-      return res.status(400).json({ error: "billingEmail required" });
-    }
-
-    // SECURITY: the schoolId flows into Stripe metadata and the webhook applies
-    // billing/plan changes to that school by id. Bind it to a school the caller
-    // actually belongs to (or is super-admin for) so an attacker can't pay for /
-    // alter another school's plan by supplying an arbitrary schoolId.
-    if (!schoolId) {
-      return res.status(400).json({ error: "schoolId required" });
-    }
-    if (!req.authUser!.isSuperAdmin && !(await userBelongsToSchool(req.authUser!.id, schoolId))) {
-      return res.status(403).json({ error: "Not authorized to bill for this school" });
-    }
-
-    const session = await stripe.checkout.sessions.create({
-      payment_method_types: ["card"],
-      mode: "subscription",
-      customer_email: billingEmail,
-      line_items: [
-        {
-          price_data: {
-            currency: "usd",
-            product_data: {
-              name: `SchoolPilot - ${schoolName || "School"}`,
-              description: `Up to ${studentCount || 100} students`,
-            },
-            unit_amount: 300,
-            recurring: { interval: "year" },
-          },
-          quantity: studentCount || 100,
-        },
-      ],
-      metadata: {
-        schoolId: schoolId || "",
-        schoolName: schoolName || "",
-        studentCount: String(studentCount || 100),
-      },
-      success_url: `${process.env.PUBLIC_BASE_URL || "http://localhost:4000"}/billing/success?session_id={CHECKOUT_SESSION_ID}`,
-      cancel_url: `${process.env.PUBLIC_BASE_URL || "http://localhost:4000"}/billing/cancel`,
-    });
-
-    return res.json({ url: session.url, sessionId: session.id });
-  } catch (err) {
-    next(err);
-  }
-});
 
 // POST /api/stripe/webhook - Stripe webhook handler
 router.post(
@@ -117,38 +58,36 @@ router.post(
       }
 
       switch (event.type) {
+        // Plans are activated by paid invoices only. Stripe keeps a Checkout
+        // Session open for up to 24 hours, so one opened before self-serve
+        // checkout was removed can still complete. Record it for manual
+        // follow-up and leave the school's plan and seats unchanged.
         case "checkout.session.completed": {
           const session = event.data.object as any;
           const schoolId = session.metadata?.schoolId;
-          const studentCount = parseInt(session.metadata?.studentCount || "0", 10);
           const amountPaid = session.amount_total || 0;
 
           if (schoolId) {
-            const now = new Date();
-            const activeUntil = new Date(now);
-            activeUntil.setFullYear(activeUntil.getFullYear() + 1);
-
-            await applySchoolBillingPayment({
-              schoolId,
-              paidThrough: activeUntil,
-              amountPaid,
-              planTier: "basic",
-              now,
-              studentCount: studentCount || undefined,
-              stripeCustomerId: session.customer ? String(session.customer) : null,
-            });
-
             await logAudit({
               schoolId,
               userId: "system",
-              action: "billing.checkout_completed",
+              action: "billing.checkout_needs_review",
               entityType: "school",
               entityId: schoolId,
-              metadata: { sessionId: session.id, amountPaid, studentCount },
+              metadata: {
+                sessionId: session.id,
+                amountPaid,
+                stripeCustomerId: session.customer ? String(session.customer) : null,
+                stripeSubscriptionId: session.subscription ? String(session.subscription) : null,
+              },
             });
-
-            console.log(JSON.stringify({ event: "stripe_checkout_completed", amountCents: amountPaid, studentCount }));
           }
+
+          console.warn(JSON.stringify({
+            event: "stripe_checkout_needs_review",
+            amountCents: amountPaid,
+            tenantResolved: Boolean(schoolId),
+          }));
           break;
         }
 

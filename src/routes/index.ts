@@ -161,13 +161,6 @@ router.use((req: Request, res: Response, next: NextFunction) => {
     return next();
   }
 
-  // --- Billing / Checkout ---
-  // ClassPilot: /checkout/* → /admin/billing/checkout/*
-  if (p === "/checkout" || p.startsWith("/checkout/")) {
-    req.url = "/admin/billing/checkout" + req.url.slice("/checkout".length);
-    return next();
-  }
-
   // --- ClassPilot teaching sessions (must run before GoPilot /sessions) ---
   if (p === "/sessions/start" && m === "POST") {
     req.url = "/classpilot/teaching-sessions/start";

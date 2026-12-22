@@ -7,7 +7,7 @@ export const PRODUCT_PRICING = {
 // Per-student rate by number of products: 1 app = $3, 2 apps = $5, 3 apps = $7
 export const PER_STUDENT_BY_PRODUCT_COUNT = { 1: 3, 2: 5, 3: 7 };
 
-// 24/7 monitoring add-on: $1/student/year
+// After-hours monitoring add-on: $1/student/year
 export const MONITORING_24_7_PER_STUDENT = 1;
 
 // Legacy — kept for compatibility
@@ -38,8 +38,8 @@ export function calculateInvoicePreview(products, studentCount, options) {
   if (options?.has24x7Monitoring) {
     addonItems.push({
       key: '24x7_monitoring',
-      label: '24/7 Monitoring',
-      description: '24/7 Monitoring Add-On ($1.00/student)',
+      label: 'After-hours monitoring',
+      description: 'After-hours monitoring add-on ($1.00/student)',
       unitAmountCents: MONITORING_24_7_PER_STUDENT * 100,
       quantity: studentCount,
       totalCents: MONITORING_24_7_PER_STUDENT * 100 * studentCount,
