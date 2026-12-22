@@ -167,7 +167,7 @@ async function closeSeatMonth(
     const products = parseSeatProducts(
       [...new Set(licenses.map((license) => license.product))].sort().join(",")
     );
-    const rates = yearlySeatRates(products, seats.seatsPaid + seats.extrasToBill);
+    const rates = yearlySeatRates(products, seats.activeStudents);
     const price = priceSeatInvoice({
       extraStudents: seats.extrasToBill,
       monthsLeft,

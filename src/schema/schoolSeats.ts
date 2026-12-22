@@ -33,7 +33,7 @@ export const schoolSeatInvoices = pgTable("school_seat_invoices", {
   extraStudents: integer("extra_students").notNull(),
   // NULL when the plan has no end date: a super admin fills it in.
   monthsLeft: integer("months_left"),
-  // Yearly cents per student, from calculateInvoice.
+  // Yearly cents per student, from perStudentRateDollars.
   rateCents: integer("rate_cents"),
   afterHoursRateCents: integer("after_hours_rate_cents"),
   includeAfterHours: boolean("include_after_hours").notNull().default(false),

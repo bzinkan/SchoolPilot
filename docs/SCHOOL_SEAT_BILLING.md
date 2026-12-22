@@ -5,7 +5,7 @@ A school pays yearly for a number of seats (`schools.max_licenses`). When it has
 ## Rules
 
 - `getSchoolSeats` in `src/services/schoolSeats.ts` is the one answer: seats paid for, active students, how many over, and how many extras an open invoice already covers. A school with no recorded payment (`last_payment_date`) is never over, because the default of 100 seats was never bought.
-- An extra student is charged once: the yearly price times the whole months left, rounded up, divided by 12. The rate comes from `calculateInvoice` in `src/config/pricing.ts` at the school's full size. There is no second price list.
+- An extra student is charged once: the yearly price times the whole months left, rounded up, divided by 12. The rate comes from `perStudentRateDollars` in `src/config/pricing.ts`, at the school's whole active student count. There is no second price list.
 - The yearly minimum and the one-app price cap belong to the yearly order and are not applied to extras. For a school on the minimum, or a one-app school at the cap (750 to 999 students), the extras come out above what the yearly invoice would add. A super admin can lower the price on the prepared invoice.
 - An invoice is prepared from 6 pm on the last day of the month in the school's own timezone. A worker that was down catches up during the first five days, only for schools that were already over. A school back under its seats gets none.
 - Nothing is prepared with one month or less left on the plan, because the renewal counts those students. A plan with no end date is prepared without a price, for a super admin to fill in.

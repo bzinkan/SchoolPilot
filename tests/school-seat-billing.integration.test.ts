@@ -297,6 +297,20 @@ describe("month end", { concurrency: false }, () => {
     assert.equal(stripe.invoiceStore.size, 0, "preparing never contacts Stripe");
   });
 
+  it("uses the rate for the whole school, counting students on an unpaid invoice", async () => {
+    const id = await makeSchool("large", { active: 997, seats: 990 });
+    await scan(NOVEMBER_END);
+    const first = await onlyInvoice(id);
+    assert.deepEqual([first.extraStudents, first.rateCents], [7, 400]);
+    const sent = await seatApi("POST", `/${first.id}/send`, { revision: first.revision });
+    assert.equal(sent.status, 200, sent.text);
+    // 1,005 students now, 7 of them on the unpaid invoice.
+    await addStudents(id, 8);
+    await scan(DECEMBER_END);
+    const second = (await invoicesOf(id))[1];
+    assert.deepEqual([second?.activeStudents, second?.extraStudents, second?.rateCents], [1005, 8, 300]);
+  });
+
   it("waits for the last day of the month in each school's own timezone", async () => {
     const east = await makeSchool("east", { active: 7, seats: 5, timeZone: "America/New_York" });
     const west = await makeSchool("west", { active: 7, seats: 5, timeZone: "America/Los_Angeles" });

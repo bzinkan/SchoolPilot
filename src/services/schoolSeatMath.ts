@@ -1,4 +1,9 @@
-import { calculateInvoice, PRODUCT_PRICING, type ProductKey } from "../config/pricing.js";
+import {
+  MONITORING_24_7_PER_STUDENT,
+  PRODUCT_PRICING,
+  perStudentRateDollars,
+  type ProductKey,
+} from "../config/pricing.js";
 import { addLocalDays, localDateInTimeZone, localDateTimeUtc } from "../util/schoolTime.js";
 
 /** Month-end invoices are prepared from 6 pm school time on the month's last day. */
@@ -93,23 +98,22 @@ export function dueBillingMonth(input: {
 
 export interface YearlySeatRates {
   rateCents: number;
-  afterHoursRateCents: number | null;
+  afterHoursRateCents: number;
 }
 
 /**
- * The yearly price of one more student, read from the yearly invoice at the
- * school's full size so any size-based rate applies to the school as a whole.
+ * The yearly price of one more student. Pass the school's whole active student
+ * count, not the number of extras, so a large school gets its own rate. The
+ * yearly minimum and the one-app cap are for the yearly order and never apply.
  */
 export function yearlySeatRates(
   products: readonly ProductKey[],
   studentCount: number
 ): YearlySeatRates | null {
   if (products.length === 0) return null;
-  const pricing = calculateInvoice([...products], studentCount, { has24x7Monitoring: true });
   return {
-    rateCents: pricing.lineItems.reduce((sum, item) => sum + item.perStudentCents, 0),
-    afterHoursRateCents:
-      pricing.addonItems.find((item) => item.key === "24x7_monitoring")?.unitAmountCents ?? null,
+    rateCents: Math.round(perStudentRateDollars(products.length, studentCount) * 100),
+    afterHoursRateCents: MONITORING_24_7_PER_STUDENT * 100,
   };
 }
 

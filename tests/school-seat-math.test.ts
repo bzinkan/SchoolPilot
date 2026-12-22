@@ -113,6 +113,15 @@ describe("extra student prices", () => {
     }
     assert.equal(yearlySeatRates([], 640), null);
   });
+
+  it("prices extras by the school's size, without the yearly minimum or cap", () => {
+    const rate = (products: Parameters<typeof yearlySeatRates>[0], students: number) => yearlySeatRates(products, students)?.rateCents;
+    assert.deepEqual([12, 900, 999, 1000, 1200].map((students) => rate(["PASSPILOT"], students)), [400, 400, 400, 300, 300]);
+    assert.deepEqual([12, 1200].map((students) => rate(["CLASSPILOT", "PASSPILOT"], students)), [500, 500]);
+    assert.deepEqual([12, 1200].map((students) => rate(["CLASSPILOT", "GOPILOT", "PASSPILOT"], students)), [600, 600]);
+    const twelve = { extraStudents: 12, monthsLeft: 12, rateCents: 400, afterHoursRateCents: 100, includeAfterHours: false };
+    assert.equal(priceSeatInvoice(twelve)?.totalCents, 4800, "never raised to the $99 yearly minimum");
+  });
 });
 
 describe("the school's notice", () => {
