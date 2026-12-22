@@ -134,8 +134,10 @@ function SchoolScene() {
 // Every figure comes from the file the invoice preview uses.
 function Pricing() {
   const section = useRef(null);
+  // One app stops at the price of a large school, so nobody pays more for having fewer students.
+  const oneAppCap = LARGE_SCHOOL_STUDENTS * LARGE_SCHOOL_ONE_APP_PER_STUDENT;
+  const capFrom = oneAppCap / perStudentRateDollars(1, 1);
   const largeSchool = LARGE_SCHOOL_STUDENTS.toLocaleString('en-US');
-  const oneAppCap = (LARGE_SCHOOL_STUDENTS * LARGE_SCHOOL_ONE_APP_PER_STUDENT).toLocaleString('en-US');
 
   // The page renders after the browser has already looked for the #pricing target.
   useEffect(() => {
@@ -153,24 +155,29 @@ function Pricing() {
           <table>
             <thead>
               <tr>
-                <th scope="col">Price per student, per year</th>
-                <th scope="col">Under {largeSchool} students</th>
-                <th scope="col">{largeSchool} students or more</th>
+                <th scope="col">Apps</th>
+                <th scope="col">Per student, per year</th>
               </tr>
             </thead>
             <tbody>
               {PRICE_ROWS.map(({ apps, label }) => (
                 <tr key={apps}>
-                  <th scope="row">{label}</th>
+                  <th scope="row">
+                    {label}
+                    {apps === 1 && (
+                      <small>
+                        Schools with {capFrom} to {largeSchool} students pay a flat ${oneAppCap.toLocaleString('en-US')}.
+                        Over {largeSchool} students, it’s ${LARGE_SCHOOL_ONE_APP_PER_STUDENT} each.
+                      </small>
+                    )}
+                  </th>
                   <td>${perStudentRateDollars(apps, 1)}</td>
-                  <td>${perStudentRateDollars(apps, LARGE_SCHOOL_STUDENTS)}</td>
                 </tr>
               ))}
             </tbody>
           </table>
           <ul>
             <li>The smallest yearly order is ${MINIMUM_YEARLY_ORDER_DOLLARS}.</li>
-            <li>With one app, a school under {largeSchool} students never pays more than ${oneAppCap} a year for it.</li>
             <li>After-hours monitoring is optional and adds ${MONITORING_24_7_PER_STUDENT} per student.</li>
           </ul>
           <p>

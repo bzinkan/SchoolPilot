@@ -112,10 +112,11 @@
 .sd-pricing table { width: 100%; border-collapse: collapse; }
 .sd-pricing th { text-align: left; }
 .sd-pricing thead th { padding: 0 12px 12px 0; vertical-align: bottom; color: var(--sd-muted); font-size: 14px; line-height: 1.35; font-weight: 600; }
-.sd-pricing tbody :is(th, td) { padding: 15px 12px 15px 0; border-top: 1px solid #bfd3da; }
+.sd-pricing tbody :is(th, td) { padding: 15px 12px 15px 0; border-top: 1px solid #bfd3da; vertical-align: baseline; }
 .sd-pricing tbody th { font-size: clamp(17px, 1.42vw, 20px); font-weight: 650; letter-spacing: -.018em; }
+.sd-pricing small { display: block; margin-top: 4px; max-width: 31em; color: var(--sd-muted); font-size: 15px; line-height: 1.45; font-weight: 400; letter-spacing: normal; text-wrap: pretty; }
 .sd-pricing td { font: 700 clamp(25px, 2.3vw, 32px)/1 var(--sd-title); letter-spacing: -.04em; font-variant-numeric: lining-nums; }
-.sd-pricing :is(thead th, td):not(:first-child) { width: 27%; }
+.sd-pricing :is(thead th, td):not(:first-child) { width: 28%; }
 .sd-pricing ul { margin: 0; padding: 18px 0 0 18px; border-top: 1px solid #bfd3da; list-style: disc; color: var(--sd-muted); line-height: 1.5; }
 .sd-pricing li + li { margin-top: 5px; }
 .school-day-home .sd-pricing a { color: #00559d; text-decoration: underline; }

@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import ProductAboutPreview from './ProductAboutPreview';
-import { LARGE_SCHOOL_STUDENTS, perStudentRateDollars } from '../../shared/utils/pricing';
+import { perStudentRateDollars } from '../../shared/utils/pricing';
 
 export default function ClassPilotLanding() {
   const [loaded, setLoaded] = useState(false);
@@ -767,8 +767,7 @@ export default function ClassPilotLanding() {
           maxWidth: '500px',
           margin: '0 auto 40px',
         }}>
-          ClassPilot is ${perStudentRateDollars(1, 1)} per student a year, or ${perStudentRateDollars(1, LARGE_SCHOOL_STUDENTS)} from{' '}
-          {LARGE_SCHOOL_STUDENTS.toLocaleString('en-US')} students. <a href="/#pricing" style={{ color: '#0f172a', textDecoration: 'underline' }}>See all prices</a>.
+          ClassPilot is ${perStudentRateDollars(1, 1)} per student a year, and less for large schools. <a href="/#pricing" style={{ color: '#0f172a', textDecoration: 'underline' }}>See all prices</a>.
           Tell us about your Chromebook environment and we'll follow up with deployment and roster details.
         </p>
         <a href="/get-started" style={{

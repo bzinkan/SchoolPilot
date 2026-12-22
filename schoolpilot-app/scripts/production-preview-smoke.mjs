@@ -166,8 +166,12 @@ const cases = [
       );
       const pricing = page.getByRole('region', { name: 'Pricing', exact: true });
       assert.deepEqual(
-        await pricing.locator('tbody tr').evaluateAll(rows => rows.map(row => [...row.cells].map(cell => cell.textContent))),
-        [['Any one app', '$4', '$3'], ['Any two apps', '$5', '$5'], ['All three apps', '$6', '$6']]
+        await pricing.locator('tbody tr').evaluateAll(rows => rows.map(row => [...row.cells].map(cell => cell.innerText.replace(/\s+/g, ' ')))),
+        [
+          ['Any one app Schools with 750 to 1,000 students pay a flat $3,000. Over 1,000 students, it’s $3 each.', '$4'],
+          ['Any two apps', '$5'],
+          ['All three apps', '$6'],
+        ]
       );
       await pricing.getByText('The smallest yearly order is $99.', { exact: true }).waitFor();
       await page.locator('header').getByRole('link', { name: 'Pricing', exact: true }).click();
