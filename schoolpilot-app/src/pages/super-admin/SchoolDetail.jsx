@@ -691,6 +691,15 @@ export default function SchoolDetail() {
                               <td className="px-4 py-2 text-right text-slate-900 font-medium">{formatCents(addon.totalCents)}</td>
                             </tr>
                           ))}
+                          {preview.adjustmentItems.map((adjustment) => (
+                            <tr key={adjustment.key} className="border-t border-slate-100">
+                              <td className="px-4 py-2 font-medium text-slate-900">{adjustment.label}</td>
+                              <td className="px-4 py-2 text-right text-slate-700">{adjustment.description}</td>
+                              <td className="px-4 py-2 text-right text-slate-900 font-medium">
+                                {adjustment.totalCents < 0 ? '−' : ''}{formatCents(Math.abs(adjustment.totalCents))}
+                              </td>
+                            </tr>
+                          ))}
                         </tbody>
                         <tfoot>
                           {activeProducts.length > 1 && (
