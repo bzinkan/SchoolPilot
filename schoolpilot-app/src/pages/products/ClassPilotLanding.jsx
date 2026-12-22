@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import ProductAboutPreview from './ProductAboutPreview';
+import { perStudentRateDollars } from '../../shared/utils/pricing';
 
 export default function ClassPilotLanding() {
   const [loaded, setLoaded] = useState(false);
@@ -766,7 +767,8 @@ export default function ClassPilotLanding() {
           maxWidth: '500px',
           margin: '0 auto 40px',
         }}>
-          Tell us about your Chromebook environment and we'll follow up with deployment, roster, and pricing details.
+          ClassPilot is ${perStudentRateDollars(1, 1)} per student a year, and less for large schools. <a href="/#pricing" style={{ color: '#0f172a', textDecoration: 'underline' }}>See all prices</a>.
+          Tell us about your Chromebook environment and we'll follow up with deployment and roster details.
         </p>
         <a href="/get-started" style={{
           background: '#0f172a',
@@ -803,6 +805,7 @@ export default function ClassPilotLanding() {
           </p>
 
           <div style={{ display: 'flex', justifyContent: 'center', gap: '24px', fontSize: '14px', marginBottom: '24px', flexWrap: 'wrap' }}>
+            <a href="/#pricing" style={{ color: '#9ca3af', textDecoration: 'none' }}>Pricing</a>
             <a href="/privacy" style={{ color: '#9ca3af', textDecoration: 'none' }}>Privacy Policy</a>
             <a href="/terms" style={{ color: '#9ca3af', textDecoration: 'none' }}>Terms of Service</a>
             <a href="/" style={{ color: '#9ca3af', textDecoration: 'none' }}>Schoolpilot Home</a>

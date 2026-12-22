@@ -124,6 +124,9 @@ export function installApiRoutingGuard() {
 
 const baseURL = getApiBaseURL({ isNative });
 
+// We send our own X-CSRF-Token. Looking for axios's XSRF-TOKEN cookie would only delay each request.
+axios.defaults.xsrfCookieName = '';
+
 const api = axios.create({
   baseURL,
   headers: { 'Content-Type': 'application/json' },

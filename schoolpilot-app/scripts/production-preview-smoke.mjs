@@ -164,6 +164,21 @@ const cases = [
         await products.getByRole('link').evaluateAll(links => links.map(link => link.pathname)),
         ['/products/classpilot', '/products/passpilot', '/products/gopilot']
       );
+      const pricing = page.getByRole('region', { name: 'Pricing', exact: true });
+      assert.deepEqual(
+        await pricing.locator('tbody tr').evaluateAll(rows => rows.map(row => [...row.cells].map(cell => cell.innerText.replace(/\s+/g, ' ')))),
+        [
+          ['Any one app Schools with 750 to 1,000 students pay a flat $3,000. Over 1,000 students, it’s $3 each.', '$4'],
+          ['Any two apps', '$5'],
+          ['All three apps', '$6'],
+        ]
+      );
+      await pricing.getByText('The smallest yearly order is $99.', { exact: true }).waitFor();
+      await page.locator('header').getByRole('link', { name: 'Pricing', exact: true }).click();
+      await page.waitForFunction(() => {
+        const box = document.getElementById('pricing').getBoundingClientRect();
+        return box.top >= -1 && box.top < window.innerHeight / 2;
+      });
       await page.emulateMedia({ reducedMotion: 'reduce' });
       const play = page.getByRole('button', { name: 'Play airplanes' });
       await play.click();
