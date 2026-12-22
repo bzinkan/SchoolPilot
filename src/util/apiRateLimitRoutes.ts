@@ -12,6 +12,9 @@ const DEVICE_SCOPED_API_LIMIT_ROUTES: Array<{ method: string; path: RegExp }> = 
   { method: "GET", path: /^\/(?:classpilot\/)?device\/[^/]+\/students$/ },
   { method: "POST", path: /^\/(?:classpilot\/)?device\/[^/]+\/active-student$/ },
   { method: "POST", path: /^\/(?:classpilot\/)?extension\/runtime-error$/ },
+  // A class watching a shared screen sits behind one school address. Each page
+  // is counted by its own ticket, so sharing never uses up the school's limit.
+  { method: "POST", path: /^\/classpilot\/screen-share\/watch\/(?:open|connect|answer|report)$/ },
 ];
 
 function normalizedApiPath(req: ApiRateLimitRequestLike): string {

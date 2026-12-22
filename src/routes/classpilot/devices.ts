@@ -262,6 +262,7 @@ import {
 } from "../../services/classpilotClassroomState.js";
 import { recordClasspilotStudentSessionMonitoringEvent } from "../../services/classpilotMonitoringEvents.js";
 import { classpilotRestrictionAuthTransitionMetric } from "../../services/classpilotRestrictionAuthMetrics.js";
+import { withoutStudentLink } from "../../services/classpilotScreenShareLink.js";
 import { sanitizeClasspilotHeartbeatNavigationForSso } from
   "../../services/classpilotHeartbeatSsoSanitizer.js";
 import {
@@ -3706,7 +3707,8 @@ router.post("/device/command-acks", requireDeviceAuth, requireClasspilotEntitlem
       const ackState = state === "received" || state === "completed" || state === "failed" || state === "expired"
         ? state
         : null;
-      const result = raw?.result ?? null;
+      const result = raw?.result && typeof raw.result === "object" && "openedUrl" in raw.result
+        ? { ...raw.result, openedUrl: withoutStudentLink(raw.result.openedUrl) } : raw?.result ?? null;
       const serialized = result === null ? "" : JSON.stringify(result);
       if (!ackId || !commandId || !ackState || Buffer.byteLength(serialized, "utf8") > 16 * 1024) {
         receipts.push(terminalClasspilotCommandAckReceipt(
@@ -4048,10 +4050,13 @@ export async function executeCanonicalHeartbeat(context: DeviceTelemetryContext)
             privacyControlState.desiredState
           ),
       });
-      activeTabUrl = safeNavigation.activeTabUrl;
+      activeTabUrl = withoutStudentLink(safeNavigation.activeTabUrl);
       activeTabTitle = safeNavigation.activeTabTitle;
       favicon = safeNavigation.favicon;
-      allOpenTabs = safeNavigation.allOpenTabs;
+      allOpenTabs = Array.isArray(safeNavigation.allOpenTabs)
+        ? safeNavigation.allOpenTabs.map((tab) => tab && typeof tab === "object" && "url" in tab
+          ? { ...tab, url: withoutStudentLink(tab.url) } : tab)
+        : safeNavigation.allOpenTabs;
 
       // Resolve only canonical, safety-free educational rules after SSO URL
       // sanitization. Store these server-derived fields with the observation so
@@ -5114,7 +5119,7 @@ export async function executeCanonicalScreenshot(context: DeviceTelemetryContext
     const {
       screenshot,
       tabTitle,
-      tabUrl,
+      tabUrl: reportedTabUrl,
       tabFavicon,
       captureKind,
       evidenceRequestId,
@@ -5123,6 +5128,7 @@ export async function executeCanonicalScreenshot(context: DeviceTelemetryContext
       capturedAt,
       screenshotAuthority,
     } = context.payload;
+    const tabUrl = withoutStudentLink(reportedTabUrl);
     const deviceId = context.binding.deviceId as string;
     const schoolId = context.binding.schoolId as string;
     const studentId = context.binding.studentId as string;

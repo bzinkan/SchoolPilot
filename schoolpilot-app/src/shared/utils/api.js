@@ -171,6 +171,19 @@ async function ensureCsrfToken() {
   return _csrfFetchPromise;
 }
 
+// One last word from a page that is closing. It has to leave at once: anything
+// that waits, even briefly, may never be sent. The answer is not read.
+export function postAsPageCloses(path, headers = {}) {
+  const url = `${baseURL}${path}`;
+  if (!isNative) assertSafeWebApiRequest(url);
+  fetch(url, { method: 'POST', keepalive: true, credentials: isNative ? 'same-origin' : 'include', body: '{}', headers: {
+    'Content-Type': 'application/json',
+    ...(_token ? { Authorization: `Bearer ${_token}` } : {}),
+    ...(!_token && _csrfToken ? { 'X-CSRF-Token': _csrfToken } : {}),
+    ...headers,
+  } }).catch(() => {});
+}
+
 // Clear CSRF token on logout — caller should invoke when session ends
 export function clearCsrfToken() {
   _csrfToken = null;

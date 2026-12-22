@@ -5,6 +5,7 @@ import {
   ClasspilotPlainOpenTabRelay, PLAIN_OPEN_TAB_RELAY_LIMITS,
   type PlainOpenTabRelayTarget, type PlainOpenTabRelayAuthority,
 } from "../src/realtime/classpilotPlainOpenTabRelay.js";
+import { screenSharePageUrl } from "../src/services/classpilotScreenShareLink.js";
 
 type Ports = ConstructorParameters<typeof ClasspilotPlainOpenTabRelay>[0];
 const url = "https://example.test/lesson";
@@ -57,6 +58,24 @@ test("enqueue freezes original payload, message id, deadlines and capability req
   message.expiresAt = new Date(start + 60_000).toISOString(); binding.requiredCapabilities!.push("focusTabV1");
   assert.equal(await result, true); assert.deepEqual(h.sent, [original]); assert.ok(Object.isFrozen(h.sent[0]));
   assert.deepEqual(checkedCapabilities, ["screenshotActiveObservationCadenceV1"]); assert.ok(Object.isFrozen(checkedCapabilities));
+});
+
+test("only the shared screen page may carry a student's own link part past the stored address", async () => {
+  const page = screenSharePageUrl(), link = `00000000-0000-4000-8000-000000000000.${"a".repeat(43)}`;
+  for (const [stored, sent, delivered] of [
+    [page, `${page}#${link}`, true], [page, page, true], [url, `${url}#${link}`, false],
+    [page, `${page}#not-a-link`, false], [page, `https://example.test/classpilot/watch#${link}`, false],
+  ] as const) {
+    const sentFrames: unknown[] = [];
+    const h = harness({ sendLocal: (_binding, message) => { sentFrames.push(message); return true; },
+      runBatch: async (options, send) => options.targets.map(row => {
+        const current = authority(options.schoolId, options.commandId);
+        return { authorized: true, value: send(row, { ...current, command: { ...current.command, commandPayload: { url: stored } } }) };
+      }) });
+    const message = frame(target(1)); message.command.data.url = sent;
+    await h.relay.deliver(target(1), message);
+    assert.deepEqual([sentFrames.length === 1, sent], [delivered, sent]);
+  }
 });
 
 test("rich, malformed or mismatched envelope shapes retain only the pre-dispatch serialized path", async () => {

@@ -5,6 +5,7 @@ import { runInNewContext } from "node:vm";
 import ts from "typescript";
 import { parseScreenshotImageRequest, uploadedScreenshotPixelBytes } from "../src/services/classpilotScreenshotImageRequest.js";
 import { screenshotDeltaTargetByteLimit } from "../src/services/classpilotScreenshotDelta.js";
+import { withoutStudentLink } from "../src/services/classpilotScreenShareLink.js";
 
 const source = readFileSync(new URL("../src/routes/classpilot/devices.ts", import.meta.url), "utf8");
 const file = ts.createSourceFile("devices.ts", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
@@ -36,7 +37,7 @@ function fixture(options: { supervision?: boolean; denied?: boolean; capture?: s
       : { status: "stored", imageId: "98765432-9876-4876-8876-987654321abc" };
   }
   const globals = {
-    Buffer, parseScreenshotImageRequest, uploadedScreenshotPixelBytes, screenshotDeltaTargetByteLimit,
+    Buffer, parseScreenshotImageRequest, uploadedScreenshotPixelBytes, screenshotDeltaTargetByteLimit, withoutStudentLink,
     isClasspilotCapabilityActive(capability: string) { return capability !== "scopedScreenshotDeltasV1" || options.deltaEnabled !== false; },
     classpilotRealtimeFresh() { return true; },
     async readClasspilotRealtimeStatusBatch() { return new Map([[binding.studentId, { status: "hit", snapshot: {

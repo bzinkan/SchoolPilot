@@ -52,6 +52,7 @@ import monitoringInterruptionRoutes from "./classpilot/monitoringInterruptions.j
 import rosterIntegrationRoutes from "./classpilot/rosterIntegrations.js";
 import studentBrowsingHistoryRoutes from "./classpilot/studentBrowsingHistory.js";
 import commandsRoutes from "./classpilot/commands.js";
+import screenShareRoutes from "./classpilot/screenShare.js";
 import coverageRoutes from "./classpilot/coverage.js";
 import scheduledSupervisionRoutes from "./classpilot/scheduledSupervision.js";
 import scheduledConflictRoutes from "./classpilot/scheduledConflicts.js";
@@ -444,6 +445,7 @@ router.use("/classpilot/apps", classpilotAppsRoutes);
 router.use("/classpilot", chatRoutes);
 router.use("/classpilot", classToolsRoutes);
 router.use("/classpilot", commandsRoutes);
+router.use("/classpilot", screenShareRoutes);
 router.use("/classpilot", coverageRoutes);
 router.use("/classpilot", scheduledSupervisionRoutes);
 router.use("/classpilot", dashboardActivityRoutes);

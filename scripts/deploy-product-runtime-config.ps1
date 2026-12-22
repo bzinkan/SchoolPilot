@@ -12,11 +12,15 @@ param(
 # transport, private files, task cloning, operation fence (the same DynamoDB
 # lease as the ClassPilot and My Desk tools, so one runtime-config operation
 # runs at a time), autoscaling hold, health checks and exact convergence. It
-# never invokes the capability workflow and writes no name outside the ten
+# never invokes the capability workflow and writes no name outside the twelve
 # below: every other environment entry, secret and task field is fingerprinted
 # and must survive each clone unchanged.
 . "$PSScriptRoot/deploy-classpilot-runtime-config.ps1"
 $script:ProductSchoolIdsName = 'CLASSPILOT_SHARED_TEACHING_RESOURCES_SCHOOL_IDS'
+# Share my screen names its schools: an empty list means none, never everyone
+# (src/config/classpilotScreenShare.ts).
+$script:ScreenShareSchoolIdsName = 'CLASSPILOT_SCREEN_SHARE_SCHOOL_IDS'
+$script:ScreenShareSecretName = 'CLOUDFLARE_REALTIME_CREDENTIALS'
 $script:ProductModeValues = [ordered]@{
     CLASSPILOT_SHARED_TEACHING_RESOURCES_MODE = @('off', 'on')
     CLASSPILOT_TODAY_SCHEDULE_MODE = @('off', 'on')
@@ -31,10 +35,11 @@ $script:ProductModeValues = [ordered]@{
     # src/services/classpilotThemes.ts dashboardThemesEnabled(): only the exact
     # string 'true' turns teacher dashboard themes on; unset or 'false' is off.
     CLASSPILOT_DASHBOARD_THEMES_ENABLED = @('false', 'true')
+    CLASSPILOT_SCREEN_SHARE_MODE = @('off', 'on')
 }
 $script:RuntimeEnvironmentNames = @('CLASSPILOT_SHARED_TEACHING_RESOURCES_MODE', $script:ProductSchoolIdsName, 'PASSPILOT_RULES_MODE',
     'PASSPILOT_APPOINTMENTS_MODE', 'PASSPILOT_REPORTS_MODE', 'CLASSPILOT_DAILY_USAGE_ROLLUP_MODE', 'CLASSPILOT_USAGE_ROLLUP_MODE', 'CLASSPILOT_DIGITAL_USAGE_MODE',
-    'CLASSPILOT_DASHBOARD_THEMES_ENABLED', 'CLASSPILOT_TODAY_SCHEDULE_MODE')
+    'CLASSPILOT_DASHBOARD_THEMES_ENABLED', 'CLASSPILOT_TODAY_SCHEDULE_MODE', 'CLASSPILOT_SCREEN_SHARE_MODE', $script:ScreenShareSchoolIdsName)
 $script:AllowedEnvironmentNames = @($script:RuntimeEnvironmentNames)
 $script:AllowedSecretNames = @()
 # These features' mode readers stay off unless their whole table bundle is RLS
@@ -85,7 +90,7 @@ function Get-ProductSchoolIds {
     if ($Value -ceq '') { return ,[string[]]@() }
     $ids = $Value.Split(',')
     if (@($ids | Where-Object { $_ -cnotmatch $script:ProductSchoolIdPattern }).Count -or @($ids | Sort-Object -Unique).Count -ne $ids.Count) {
-        throw "$($script:ProductSchoolIdsName) must list distinct lower-case school UUIDs separated by commas, without spaces."
+        throw "A school allowlist must list distinct lower-case school UUIDs separated by commas, without spaces."
     }
     return ,$ids
 }
@@ -95,7 +100,7 @@ function Test-ProductValue {
     if ($Name -cnotin $script:RuntimeEnvironmentNames) { return $false }
     if ($null -eq $Value) { return $true }
     if ($Value -isnot [string]) { return $false }
-    if ($Name -ceq $script:ProductSchoolIdsName) {
+    if ($Name -cin @($script:ProductSchoolIdsName, $script:ScreenShareSchoolIdsName)) {
         try { [void](Get-ProductSchoolIds $Value); return $true } catch { return $false }
     }
     return $Value -cin $script:ProductModeValues[$Name]
@@ -112,9 +117,9 @@ function ConvertTo-ProductChanges {
         if ($refusal) { throw $refusal }
         $value = $property.Value
         if ($null -ne $value -and $value -isnot [string]) { throw "$($property.Name) must be a JSON string, or null to unset it." }
-        # An empty allowlist means every school, exactly like an unset one. It is
-        # written as unset so no empty value ever reaches a task definition.
-        if ($property.Name -ceq $script:ProductSchoolIdsName -and $value -ceq '') { $value = $null }
+        # An empty allowlist reads exactly like an unset one. It is written as
+        # unset so no empty value ever reaches a task definition.
+        if ($property.Name -cin @($script:ProductSchoolIdsName, $script:ScreenShareSchoolIdsName) -and $value -ceq '') { $value = $null }
         if (-not (Test-ProductValue $property.Name $value)) { throw "$($property.Name) accepts only its exact documented values." }
         $changes[$property.Name] = $value
     }
@@ -180,6 +185,9 @@ function Resolve-ProductDesiredState {
     if ($desired['CLASSPILOT_DIGITAL_USAGE_MODE'] -ceq 'on' -and $desired['CLASSPILOT_USAGE_ROLLUP_MODE'] -cne 'on') {
         throw 'CLASSPILOT_DIGITAL_USAGE_MODE=on requires CLASSPILOT_USAGE_ROLLUP_MODE=on; set or keep both in the same plan.'
     }
+    if ($desired['CLASSPILOT_SCREEN_SHARE_MODE'] -ceq 'on' -and -not $desired[$script:ScreenShareSchoolIdsName]) {
+        throw "CLASSPILOT_SCREEN_SHARE_MODE=on requires $($script:ScreenShareSchoolIdsName) to name each school."
+    }
     if ((Get-CanonicalJsonSha256 $desired) -ceq (Get-CanonicalJsonSha256 $Prior)) { throw 'The configuration matches the live runtime; nothing would change.' }
     return $desired
 }
@@ -194,8 +202,13 @@ function Get-ProductExposure {
         if ($null -eq $ids -or $ids -ceq '') { $allSchools = $true }
         elseif (Test-ProductValue $script:ProductSchoolIdsName $ids) { $schools = Get-ProductSchoolIds $ids }
     }
+    $screenShareSchools = @()
+    if ($State['CLASSPILOT_SCREEN_SHARE_MODE'] -ceq 'on' -and $State[$script:ScreenShareSchoolIdsName] -and
+        (Test-ProductValue $script:ScreenShareSchoolIdsName $State[$script:ScreenShareSchoolIdsName])) {
+        $screenShareSchools = Get-ProductSchoolIds $State[$script:ScreenShareSchoolIdsName]
+    }
     return [pscustomobject]@{
-        AllSchools = $allSchools; Schools = $schools
+        AllSchools = $allSchools; Schools = $schools; ScreenShareSchools = $screenShareSchools
         passpilotRules = $State['PASSPILOT_RULES_MODE'] -ceq 'on'
         passpilotAppointments = $State['PASSPILOT_APPOINTMENTS_MODE'] -ceq 'on'
         passpilotReports = $State['PASSPILOT_REPORTS_MODE'] -ceq 'v2'
@@ -220,6 +233,7 @@ function Get-ProductActivations {
     foreach ($feature in @('passpilotRules', 'passpilotAppointments', 'passpilotReports', 'dailyUsageRollupPromotion', 'usageRollup', 'digitalUsage', 'dashboardThemes', 'todaySchedule')) {
         if ($after.$feature -and -not $before.$feature) { $activations.Add($feature) }
     }
+    if (@($after.ScreenShareSchools | Where-Object { $_ -cnotin $before.ScreenShareSchools }).Count) { $activations.Add('screenShare') }
     return ,$activations.ToArray()
 }
 
@@ -336,6 +350,15 @@ function Assert-ProductPreconditions {
             $tables = $environment['RLS_ENABLED_TABLES'].Split(',')
             if (@($gate.Tables | Where-Object { $_ -cnotin $tables }).Count) {
                 throw "$($gate.Name)=on requires $($gate.Tables -join ', ') in RLS_ENABLED_TABLES on both the API and the worker; admit them with deploy.sh --enable-rls-table first."
+            }
+        }
+    }
+    if ('screenShare' -cin $activations) {
+        # The button would open and then fail for every class without these.
+        foreach ($entry in @(@($Snapshot.ApiTask, 'api'), @($Snapshot.WorkerTask, 'scheduler-worker'))) {
+            $container = @($entry[0].taskDefinition.containerDefinitions | Where-Object name -CEQ $entry[1])[0]
+            if (@($container.secrets | Where-Object name -CEQ $script:ScreenShareSecretName).Count -ne 1) {
+                throw "CLASSPILOT_SCREEN_SHARE_MODE=on requires the $($script:ScreenShareSecretName) secret reference on both the API and the worker; add it with deploy.sh --enable-screen-share-video first."
             }
         }
     }

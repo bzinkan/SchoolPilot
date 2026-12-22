@@ -13,6 +13,7 @@ import Spinner from './shared/components/Spinner';
 import { AuthenticatedLoginRedirect, SafetySignInRedirect } from './shared/components/SafetyLoginRedirect';
 import { hasGoPilotRole, hasMembershipRole } from './shared/utils/schoolRoles';
 import { Toaster } from './components/ui/toaster';
+import ScreenShareProvider from './products/classpilot/screenShare/ScreenShareProvider';
 import './products/classpilot/calendarHistoryGuard';
 // import { AIChatButton } from './components/chat/AIChatButton'; // AI Chat FAB — disabled, using backend-only monitoring
 import Login from './pages/Login';
@@ -25,6 +26,7 @@ import { adminIdentityKey, adminRoute } from './products/classpilot/lib/adminNav
 import TeachingToolsLayout from './products/classpilot/components/TeachingToolsLayout';
 
 // ClassPilot pages (lazy-loaded)
+const CPScreenShareWatch = lazy(() => import('./products/classpilot/pages/ScreenShareWatch'));
 const CPClassToolsPresentation = lazy(() => import('./products/classpilot/pages/ClassToolsPresentation'));
 const CPDashboard = lazy(() => import('./products/classpilot/pages/Dashboard'));
 const CPRoster = lazy(() => import('./products/classpilot/pages/Roster'));
@@ -357,11 +359,15 @@ function AppRoutes() {
 
 function OperationalSurface() {
   const location = useLocation();
+  const { user } = useAuth();
   if (location.pathname === '/classpilot/presentation') return <Suspense fallback={<Spinner />}><CPClassToolsPresentation /></Suspense>;
-  return <SocketProvider><ImpersonationBanner /><AppRoutes /><Toaster /></SocketProvider>;
+  return <SocketProvider><ScreenShareProvider viewerId={user?.id}><ImpersonationBanner /><AppRoutes /><Toaster /></ScreenShareProvider></SocketProvider>;
 }
 
 export default function App() {
+  // A student's Chromebook opens this page with no ClassPilot sign-in, so it
+  // runs without the staff session around it.
+  if (window.location.pathname === '/classpilot/watch') return <Suspense fallback={<Spinner />}><CPScreenShareWatch /></Suspense>;
   return (
     <BrowserRouter>
       <QueryClientProvider client={queryClient}>

@@ -23,6 +23,8 @@
 #   ./scripts/deploy.sh production --backend --activate-emergency \
 #     --enable-microsoft-sign-in <entra-application-client-id>
 #                                       # One release only; add MICROSOFT_CLIENT_ID and the MICROSOFT_CLIENT_SECRET SSM reference (later deploys carry both)
+#   ./scripts/deploy.sh production --backend --activate-emergency --enable-screen-share-video
+#                                       # One release only; add the CLOUDFLARE_REALTIME_CREDENTIALS SSM reference (later deploys carry it). Turns nothing on
 #   ./scripts/deploy.sh production --backend --apply-staff-identity-contracts
 #                                       # Stage-five migration-only one-off; reuse the exact serving main image and atomically apply staff contracts
 #   ./scripts/deploy.sh production --backend --activate-emergency \
@@ -74,6 +76,7 @@ ACTIVATE_EMERGENCY=false
 CONFIRM_PROTECTED_WINDOW_PRODUCTION_MUTATION=false
 ENABLE_RLS_TABLE=""
 ENABLE_MICROSOFT_SIGN_IN_CLIENT_ID=""
+ENABLE_SCREEN_SHARE_VIDEO=false
 APPLY_STAFF_IDENTITY_CONTRACTS=false
 RUN_CLASSPILOT_TILE_AUTH_PLAN_GATE=false
 RUN_CLASSPILOT_TILE_AUTH_PLAN_REHEARSAL=false
@@ -151,6 +154,10 @@ while [[ $# -gt 0 ]]; do
       [[ -z "$ENABLE_MICROSOFT_SIGN_IN_CLIENT_ID" ]] || { echo "--enable-microsoft-sign-in may be specified only once"; exit 1; }
       ENABLE_MICROSOFT_SIGN_IN_CLIENT_ID="$2"
       shift 2
+      ;;
+    --enable-screen-share-video)
+      ENABLE_SCREEN_SHARE_VIDEO=true
+      shift
       ;;
     --apply-staff-identity-contracts)
       APPLY_STAFF_IDENTITY_CONTRACTS=true
@@ -1757,7 +1764,7 @@ runtime_securestring_preflight() {
     const sets = JSON.parse(process.env.PARAMETER_SETS_JSON || "[]");
     if (!Array.isArray(sets) || sets.some((set) => !Array.isArray(set))) process.exit(1);
     const unique = [...new Set(sets.flat())];
-    if (unique.length < 10 || unique.length > 15) process.exit(1);
+    if (unique.length < 10 || unique.length > 16) process.exit(1);
     process.stdout.write(JSON.stringify(unique));
   '); then
     error "The runtime-secret preflight produced an unexpected parameter-name set."
@@ -2050,6 +2057,24 @@ validate_microsoft_sign_in_enablement_mode() {
         -n "$REUSE_CLASSPILOT_TILE_AUTH_PLAN_REHEARSAL" ||
         "$CAPACITY_ACCEPTANCE_RELEASE" == true ]]; then
     error "--enable-microsoft-sign-in is a one-release --backend flag and cannot be combined with frontend, protected-window, staff-identity, same-image, capacity, observation, or rehearsal modes."
+    return 1
+  fi
+}
+
+validate_screen_share_video_enablement_mode() {
+  if [[ "$ENABLE_SCREEN_SHARE_VIDEO" != true ]]; then
+    return 0
+  fi
+  if [[ "$DEPLOY_BACKEND" != true || "$DEPLOY_FRONTEND" != false ||
+        "$CONFIRM_PROTECTED_WINDOW_PRODUCTION_MUTATION" == true ||
+        "$APPLY_STAFF_IDENTITY_CONTRACTS" == true ||
+        -n "$SAME_IMAGE_NETWORKING_STAGE" ||
+        "$RUN_CLASSPILOT_TILE_AUTH_PLAN_GATE" == true ||
+        "$RUN_CLASSPILOT_TILE_AUTH_PLAN_REHEARSAL" == true ||
+        "$RUN_CLASSPILOT_TILE_AUTH_PLAN_OBSERVATION" == true ||
+        -n "$REUSE_CLASSPILOT_TILE_AUTH_PLAN_REHEARSAL" ||
+        "$CAPACITY_ACCEPTANCE_RELEASE" == true ]]; then
+    error "--enable-screen-share-video is a one-release --backend flag and cannot be combined with frontend, protected-window, staff-identity, same-image, capacity, observation, or rehearsal modes."
     return 1
   fi
 }
@@ -3988,6 +4013,27 @@ preflight_microsoft_sign_in_secret() {
   success "Microsoft sign-in delta: client ${ENABLE_MICROSOFT_SIGN_IN_CLIENT_ID} with the /${PROJECT}/${ENV}/MICROSOFT_CLIENT_SECRET SecureString"
 }
 
+preflight_screen_share_video_secret() {
+  if [[ "$ENABLE_SCREEN_SHARE_VIDEO" != true ]]; then
+    return 0
+  fi
+  local parameter_type
+  if ! parameter_type=$(MSYS2_ARG_CONV_EXCL="*" aws ssm describe-parameters \
+      --parameter-filters "Key=Name,Option=Equals,Values=/${PROJECT}/${ENV}/CLOUDFLARE_REALTIME_CREDENTIALS" \
+      --query 'Parameters[0].Type' \
+      --output text \
+      --region "$REGION" \
+      --no-cli-pager); then
+    error "Could not read the CLOUDFLARE_REALTIME_CREDENTIALS parameter metadata."
+    return 1
+  fi
+  if [[ "${parameter_type%$'\r'}" != "SecureString" ]]; then
+    error "Store /${PROJECT}/${ENV}/CLOUDFLARE_REALTIME_CREDENTIALS as an SSM SecureString before enabling screen-share video."
+    return 1
+  fi
+  success "Screen-share video delta: the /${PROJECT}/${ENV}/CLOUDFLARE_REALTIME_CREDENTIALS SecureString"
+}
+
 register_classpilot_candidate_worker_task_definition() {
   info "Rendering scheduler worker task definition for the inactive candidate..."
   if ! describe_exact_classpilot_candidate_task_definition \
@@ -4149,6 +4195,33 @@ verify_registered_microsoft_sign_in_candidates() {
     rm -f "$registered"
   done
   success "Registered Microsoft sign-in settings verified on API, emergency API, and scheduler worker"
+}
+
+verify_registered_screen_share_video_candidates() {
+  if [[ "$ENABLE_SCREEN_SHARE_VIDEO" != true ]]; then
+    return 0
+  fi
+  local label arn container registered
+  for label in standard-api emergency-api scheduler-worker; do
+    case "$label" in
+      standard-api) arn="$STANDARD_API_CANDIDATE_TASK_DEFINITION_ARN"; container=api ;;
+      emergency-api) arn="$EMERGENCY_TASK_DEF_ARN"; container=api ;;
+      scheduler-worker) arn="$WORKER_CANDIDATE_TASK_DEF"; container=scheduler-worker ;;
+    esac
+    registered=".screen-share-${label}-registered.json"
+    if ! describe_exact_classpilot_candidate_task_definition "$arn" "$registered" ||
+      ! node "$SCRIPT_DIR/enable-screen-share-video-runtime.mjs" verify \
+        --task-definition "$registered" \
+        --container "$container" \
+        --region "$REGION" --account-id "$ACCOUNT_ID" \
+        --project "$PROJECT" --environment "$ENV"; then
+      rm -f "$registered"
+      error "The registered ${label} candidate did not carry the reviewed screen-share video reference."
+      return 1
+    fi
+    rm -f "$registered"
+  done
+  success "Registered screen-share video reference verified on API, emergency API, and scheduler worker"
 }
 
 verify_classpilot_rehearsed_candidates() {
@@ -5072,7 +5145,7 @@ validate_release_artifact_mode() {
         "$CONFIRM_PROTECTED_WINDOW_PRODUCTION_MUTATION" != false ||
         -n "$IMMUTABLE_IMAGE_SHA" || -n "$IMMUTABLE_IMAGE_DIGEST" || -n "$IMAGE_TAG" ||
         -n "$SAME_IMAGE_NETWORKING_STAGE" || -n "$ENABLE_RLS_TABLE" ||
-        -n "$ENABLE_MICROSOFT_SIGN_IN_CLIENT_ID" || "$APPLY_STAFF_IDENTITY_CONTRACTS" != false ||
+        -n "$ENABLE_MICROSOFT_SIGN_IN_CLIENT_ID" || "$ENABLE_SCREEN_SHARE_VIDEO" != false || "$APPLY_STAFF_IDENTITY_CONTRACTS" != false ||
         "$RUN_CLASSPILOT_TILE_AUTH_PLAN_GATE" != false || "$RUN_CLASSPILOT_TILE_AUTH_PLAN_REHEARSAL" != false ||
         "$RUN_CLASSPILOT_TILE_AUTH_PLAN_OBSERVATION" != false || "$CAPACITY_ACCEPTANCE_RELEASE" != false ||
         -n "$CLASSPILOT_TILE_AUTH_PLAN_OBSERVATION_REREAD" || -n "$REUSE_CLASSPILOT_TILE_AUTH_PLAN_REHEARSAL" ||
@@ -6185,6 +6258,7 @@ info "Emergency API: $ACTIVATE_EMERGENCY (${REVIEWED_API_TASK_CPU} CPU / ${REVIE
 info "Worker size:   ${REVIEWED_WORKER_TASK_CPU} CPU / ${REVIEWED_WORKER_TASK_MEMORY} MiB"
 info "RLS table:  ${ENABLE_RLS_TABLE:-unchanged}"
 info "Microsoft sign-in: ${ENABLE_MICROSOFT_SIGN_IN_CLIENT_ID:-unchanged}"
+info "Screen-share video: $([[ "$ENABLE_SCREEN_SHARE_VIDEO" == true ]] && echo "add reference" || echo unchanged)"
 info "Staff identity contracts: $APPLY_STAFF_IDENTITY_CONTRACTS"
 info "Tile plans: $RUN_CLASSPILOT_TILE_AUTH_PLAN_GATE"
 info "Plan rehearse: $RUN_CLASSPILOT_TILE_AUTH_PLAN_REHEARSAL"
@@ -6208,6 +6282,9 @@ if ! validate_rls_table_enablement_mode; then
   exit 1
 fi
 if ! validate_microsoft_sign_in_enablement_mode; then
+  exit 1
+fi
+if ! validate_screen_share_video_enablement_mode; then
   exit 1
 fi
 if ! validate_staff_identity_contract_rollout_mode; then
@@ -6434,6 +6511,7 @@ if [[ "$DEPLOY_BACKEND" == true ]]; then
   else
   preflight_rls_table_enablement_sources
   preflight_microsoft_sign_in_secret
+  preflight_screen_share_video_secret
 
   if [[ -n "$RELEASE_ARTIFACT_PUBLICATION" ]]; then
     replay_release_artifact
@@ -6626,6 +6704,16 @@ if [[ "$DEPLOY_BACKEND" == true ]]; then
       exit 1
     fi
   fi
+  if [[ "$ENABLE_SCREEN_SHARE_VIDEO" == true ]]; then
+    if ! node "$SCRIPT_DIR/enable-screen-share-video-runtime.mjs" add \
+        --task-definition .taskdef-new.json \
+        --container api \
+        --region "$REGION" --account-id "$ACCOUNT_ID" \
+        --project "$PROJECT" --environment "$ENV"; then
+      error "The API candidate could not apply the screen-share video delta."
+      exit 1
+    fi
+  fi
   if ! assert_rendered_task_size_not_reduced .taskdef-new.json .taskdef-current.json \
       api "standard API candidate"; then
     exit 1
@@ -6725,6 +6813,7 @@ if [[ "$DEPLOY_BACKEND" == true ]]; then
   register_classpilot_candidate_worker_task_definition
   verify_registered_rls_table_enablement_candidates
   verify_registered_microsoft_sign_in_candidates
+  verify_registered_screen_share_video_candidates
   if [[ "$RUN_CLASSPILOT_TILE_AUTH_PLAN_GATE" == true ||
         "$RUN_CLASSPILOT_TILE_AUTH_PLAN_OBSERVATION" == true ]]; then
     verify_classpilot_rehearsed_candidates

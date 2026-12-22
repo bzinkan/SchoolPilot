@@ -2,6 +2,7 @@ import { frozenToolsTargets, frozenAttentionTargets } from "./classpilotToolsCom
 import { requireClassToolsPhase } from "../config/classpilotClassTools.js";
 import { isSharedTeachingResourcesEnabled } from "../config/sharedTeachingResources.js";
 import { db } from "../db.js";
+import { openTabAddressForStudent } from "./classpilotScreenShareLink.js";
 import crypto from "crypto";
 import {
   clearClasspilotClassroomStates,
@@ -1382,6 +1383,9 @@ export async function executeClasspilotCommand(options: {
   /** Exact, server-loaded failed control only. Never forward client payloads here. */
   controlRetry?: { id: string; expiresAt: Date };
   replayCommand?: import("../schema/classpilot.js").ClasspilotCommand;
+  /** Shared screen only: each student's own part of the link, by student. Sent,
+   * never stored. HTTP callers never forward this option. */
+  openTabLinkParts?: ReadonlyMap<string, string>;
   /** Internal external-provider boundary; HTTP callers never forward this option. */
   resolveStudentClassroomSources?: (request: { schoolId: string; studentIds: string[] }) => Promise<import("./classpilotStudentClassroomAccess.js").StudentClassroomAccessSource[]>;
 }) {
@@ -1531,8 +1535,14 @@ export async function executeClasspilotCommand(options: {
       performance.now() - targetResolutionStartedAt
     );
   }
-  const payloadByStudent = currentUrlResolution
-    ? new Map([...currentUrlResolution.urlByStudent].map(([studentId, url]) => [
+  const ownUrlByStudent = currentUrlResolution?.urlByStudent
+    ?? (options.openTabLinkParts && new Map(policyTargets.filter((target) => target.available).map((target) => [
+      target.studentId,
+      // Throws for a missing part: nobody is ever sent another student's link.
+      openTabAddressForStudent(String(commandPayload.url), options.openTabLinkParts!.get(target.studentId) ?? ""),
+    ])));
+  const payloadByStudent = ownUrlByStudent
+    ? new Map([...ownUrlByStudent].map(([studentId, url]) => [
         studentId,
         { ...commandPayload, url },
       ]))
@@ -2002,7 +2012,9 @@ export async function executeClasspilotCommand(options: {
         }, (binding, authority) => {
           const target = binding.originalTarget;
           const message = classpilotCommandFrameForTarget(options.schoolId, "open-tab", normalized.extensionType,
-            { ...(authority.command.commandPayload as Record<string, unknown>), commandId: authority.command.id }, target,
+            { ...(authority.command.commandPayload as Record<string, unknown>),
+              ...(payloadByStudent ? { url: payloadByStudent.get(target.studentId)!.url } : {}),
+              commandId: authority.command.id }, target,
             { policy: deliveryPolicy, expiresAt: new Date(authority.expiresAt) }, undefined,
             classpilotCommandAuthorityEnvelope(authority.command));
           if (!message) return null;

@@ -157,6 +157,19 @@ describe("global API rate-limit identity", () => {
     assert.doesNotMatch(canonical.key, /device-secret/);
   });
 
+  it("counts a page watching a shared screen by its own ticket, not by the school's address", () => {
+    const at = (originalUrl: string, ticket: string) => resolveApiRateLimitIdentity({
+      request: { method: "POST", originalUrl }, authorization: `Bearer ${ticket}`, normalizedIp: "203.0.113.10",
+    }).key;
+    const steps = ["open", "connect", "answer", "report"].map((step) => `/api/classpilot/screen-share/watch/${step}`);
+    assert.equal(new Set(steps.map((step) => at(step, "one"))).size, 1);
+    assert.match(at(steps[0]!, "one"), /^device-token:[a-f0-9]{32}$/);
+    assert.notEqual(at(steps[0]!, "one"), at(steps[0]!, "two"));
+    // The teacher's own routes stay on the staff rules.
+    assert.equal(at("/api/classpilot/screen-shares", "one"), "ip:203.0.113.10");
+    assert.equal(at("/api/classpilot/screen-share/watch/other", "one"), "ip:203.0.113.10");
+  });
+
   it("gives a valid web session its own opaque 5,000/minute key", () => {
     const first = resolveApiRateLimitIdentity({
       request: { method: "GET", originalUrl: "/api/classpilot/groups" },

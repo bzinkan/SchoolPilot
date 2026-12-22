@@ -1,5 +1,6 @@
 import { studentClassroomAccessApprovalForState, studentClassroomAccessApprovalKeyForState,
   studentClassroomAccessPublicationApprovedFromCache } from "../../src/services/classpilotStudentClassroomAccess.js";
+import { withoutStudentLink } from "../../src/services/classpilotScreenShareLink.js";
 
 /** Adapt existing executable route-slice fixtures to the canonical operation API. */
 export function withDeviceTelemetryContext<T extends Record<string, any>>(globals: T): T {
@@ -8,6 +9,7 @@ export function withDeviceTelemetryContext<T extends Record<string, any>>(global
     studentClassroomAccessApprovalForState: globals.studentClassroomAccessApprovalForState ?? studentClassroomAccessApprovalForState,
     studentClassroomAccessApprovalKeyForState: globals.studentClassroomAccessApprovalKeyForState ?? studentClassroomAccessApprovalKeyForState,
     studentClassroomAccessPublicationApprovedFromCache: globals.studentClassroomAccessPublicationApprovedFromCache ?? studentClassroomAccessPublicationApprovedFromCache,
+    withoutStudentLink,
     telemetryIdentity: undefined,
     context: {
       payload: req.body ?? {},

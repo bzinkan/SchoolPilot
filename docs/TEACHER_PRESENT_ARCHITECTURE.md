@@ -1,5 +1,9 @@
 # Present to Class: hosting, security and cost decision
 
+> **Superseded on 2026-12-22.** Brian chose Cloudflare Realtime over LiveKit, and the
+> feature is built as [Share my screen](CLASSPILOT_SCREEN_SHARE.md). This draft is kept
+> for its cost and security comparison.
+
 Status: DRAFT FOR BRIAN'S DECISION, 2026-09-30. No hosting choice, privacy approval,
 spend, provisioning or media implementation is approved. This document prepares
 the decision required by the canonical competitive roadmap; it is not a second
