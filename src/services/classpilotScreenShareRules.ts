@@ -9,6 +9,8 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { SCREEN_SHARE_LIMITS } from "../config/classpilotScreenShare.js";
 
+/** An opened link can be asked again this long, in case the reply was lost. */
+const REOPEN_MS = 15_000;
 /** Twice the most the teacher's page is allowed to send. */
 const MOST_BYTES_A_SECOND = 200_000;
 
@@ -22,7 +24,7 @@ export type Cut = { id: string; tryAt?: number } & ({ connection: Connection } |
 export type Viewer = {
   studentId: string;
   studentSessionId: string;
-  /** One use, in the link. Replaced by the ticket, which stays in the page. */
+  /** In the link. Gone once the student's page connects with its ticket. */
   inviteHash: string | null;
   inviteExpiresAt: number;
   ticketHash: string | null;
@@ -130,17 +132,19 @@ export function beginPublish(share: ScreenShare): void {
 }
 
 /** Stop can be pressed while the screen is still being set up: then it is cut. */
-export function finishPublish(share: ScreenShare, connection: Connection | null): void {
+export function finishPublish(share: ScreenShare, connection: Connection | null, now: number): void {
   share.publishing = false;
+  share.teacherSeenAt = now;
   if (!connection) return;
   if (share.state === "ended") cutConnection(share, connection);
   else share.publisher = connection;
 }
 
-export function goLive(share: ScreenShare): void {
+export function goLive(share: ScreenShare, now: number): void {
   assertOpen(share);
   if (!share.publisher) throw new ScreenShareRefused("No screen has been shared yet.", 409, "SCREEN_SHARE_NOT_READY");
   share.state = "live";
+  share.teacherSeenAt = now;
 }
 
 const isWatching = (viewer: Viewer) => !viewer.removed && viewer.connection !== null && viewer.playing;
@@ -156,6 +160,7 @@ export function invite(
 ): { studentId: string; code: string }[] {
   assertOpen(share);
   if (share.state !== "live") throw new ScreenShareRefused("No screen has been shared yet.", 409, "SCREEN_SHARE_NOT_READY");
+  share.teacherSeenAt = now;
   const links: { studentId: string; code: string }[] = [];
   for (const student of students) {
     let viewer = share.viewers.find((row) => row.studentId === student.studentId);
@@ -216,10 +221,13 @@ export function invited(share: ScreenShare, secret: string, now: number): Viewer
   return viewer;
 }
 
+/** The link opens the page again only until that page has connected. */
 export function redeem(share: ScreenShare, secret: string, now: number): { viewer: Viewer; ticket: string } {
   const viewer = invited(share, secret, now);
   const next = newSecret();
-  viewer.inviteHash = null;
+  if (viewer.iceUsername) cutIce(share, viewer.iceUsername);
+  viewer.iceUsername = null;
+  viewer.inviteExpiresAt = Math.min(viewer.inviteExpiresAt, now + REOPEN_MS);
   viewer.ticketHash = hash(next);
   viewer.seenAt = now;
   return { viewer, ticket: `${share.id}.${next}` };
@@ -238,6 +246,7 @@ export function beginWatch(share: ScreenShare, secret: string): { attempt: numbe
   if (share.state !== "live" || !share.publisher) {
     throw new ScreenShareRefused("The share has not started yet.", 425, "SCREEN_SHARE_NOT_READY");
   }
+  viewer.inviteHash = null;
   viewer.attempt += 1;
   return { attempt: viewer.attempt, publisher: share.publisher };
 }
@@ -276,7 +285,7 @@ export function report(
   // student's computer, so it can never claim more than the time allows.
   const counted = Math.min(
     bytes >= viewer.bytes ? bytes - viewer.bytes : bytes,
-    Math.max(10, (now - viewer.seenAt) / 1000) * MOST_BYTES_A_SECOND,
+    Math.round((now - viewer.seenAt) / 1000 * MOST_BYTES_A_SECOND),
   );
   viewer.seenAt = now;
   viewer.bytes = bytes;

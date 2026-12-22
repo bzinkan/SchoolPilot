@@ -48,9 +48,10 @@ changes a restriction.
   is redone on the new record.
 - **The students' link** is an ordinary `open-tab` command whose stored address is
   only `/classpilot/watch`. Each student's own one-use code is added to their
-  frame as it is sent (`src/services/classpilotScreenShareLink.ts`). It is never
-  stored, works once, expires after 10 minutes, and the page removes it from the
-  address at once. A copied link therefore shows nothing.
+  frame as it is sent (`src/services/classpilotScreenShareLink.ts`). It is spent
+  when that student's page connects, lapses after 10 minutes, and leaves the
+  address at once. If a Chromebook reports the address before that, the server
+  drops the code before anything is saved.
 - **Cutting off** runs in the background and is claimed by one request, so a class
   ending does not repeat the work. A cut that fails is tried three times.
 

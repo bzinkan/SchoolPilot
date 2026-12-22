@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { MonitorUp, X } from 'lucide-react';
+import { beforeSignOut } from '../../../lib/beforeSignOut';
 import { apiRequest } from '../../../lib/queryClient';
 import { Button } from '../../../components/ui/button';
 import { createTeacherShare, shareStudents } from './teacherShare';
@@ -12,7 +13,9 @@ export default function ScreenShareProvider({ viewerId, children }) {
   const share = useSyncExternalStore(teacher.subscribe, teacher.getState);
   const sharing = share.status === 'starting' || share.status === 'live';
 
-  // Signing out, or signing in as someone else, ends it.
+  // Signing out, or signing in as someone else, ends it. The server hears of it
+  // first, while the sign-in still works, so no student keeps the last picture.
+  useEffect(() => beforeSignOut(teacher.stop), [teacher]);
   useEffect(() => () => { void teacher.stop(); }, [teacher, viewerId]);
   useEffect(() => {
     if (!sharing) return undefined;

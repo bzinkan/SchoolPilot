@@ -64,13 +64,13 @@ export class ScreenShareService {
       connection = { sessionId, mid };
       return { answerSdp };
     } finally {
-      const { share } = await this.change(owner, shareId, (row) => finishPublish(row, connection));
+      const { share } = await this.change(owner, shareId, (row) => finishPublish(row, connection, this.now()));
       this.settle(share);
     }
   }
 
   async goLive(owner: ShareOwner, shareId: string) {
-    await this.change(owner, shareId, goLive);
+    await this.change(owner, shareId, (row) => goLive(row, this.now()));
   }
 
   /** The ID of the class this share belongs to, for the caller's own checks. */
@@ -124,16 +124,17 @@ export class ScreenShareService {
     const { shareId, secret } = readTicket(link);
     const share = await this.enabled(shareId);
     invited(share, secret, this.now());
-    // Asked first: a link is used up only once its student can really connect.
+    // Asked first: a link starts to run out only once its student can connect.
     const iceServers = await this.iceServers(share);
     const username = usernameOf(iceServers);
     try {
-      const { result } = await this.store.update(shareId, (row) => {
+      const { share: opened, result } = await this.store.update(shareId, (row) => {
         sweep(row, this.now());
-        const opened = redeem(row, secret, this.now());
-        opened.viewer.iceUsername = username;
-        return opened;
+        const redeemed = redeem(row, secret, this.now());
+        redeemed.viewer.iceUsername = username;
+        return redeemed;
       });
+      this.settle(opened);
       return { ticket: result.ticket, iceServers };
     } catch (error) {
       if (username) await this.video.revokeIce(username).catch(() => {});
@@ -290,9 +291,11 @@ export class ScreenShareService {
         else await this.video.revokeIce(cut.iceUsername);
         return true;
       } catch (error) {
-        // Already closed, or already cancelled, is what was wanted.
-        if (error instanceof VideoServiceError
-          && (/close_track_error|session_error/.test(error.serviceCode) || [404, 410].includes(error.status))) return true;
+        // Already closed, or already cancelled, is what was wanted. A plain
+        // "could not close" is believed only when it is said twice.
+        if (!(error instanceof VideoServiceError)) continue;
+        if (error.serviceCode === "session_error" || [404, 410].includes(error.status)) return true;
+        if (error.serviceCode === "close_track_error" && tries > 0) return true;
       }
     }
     return false;

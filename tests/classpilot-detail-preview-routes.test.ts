@@ -4,6 +4,7 @@ import { runInNewContext } from "node:vm";
 import { test } from "node:test";
 import ts from "typescript";
 import * as D from "../src/services/classpilotDetailPreview.js";
+import { withoutStudentLink } from "../src/services/classpilotScreenShareLink.js";
 import { parseScreenshotImageRequest } from "../src/services/classpilotScreenshotImageRequest.js";
 import { parseClasspilotScreenshotAuthority, validateClasspilotScreenshotCapturedAt } from "../src/services/classpilotScreenshotPolicy.js";
 
@@ -137,7 +138,7 @@ test("canonical detail upload stores only separate bytes and rejects stale lease
     setSupervisionBoundScreenshot() { throw new Error("Detail cannot enter the ordinary supervision store"); },
     publishLockedScreenshotAvailable() { throw new Error("Detail cannot publish ordinary tile notifications"); },
   };
-  const upload = runInNewContext(js(`${declaration("executeCanonicalScreenshot")}\nexecuteCanonicalScreenshot;`), globals);
+  const upload = runInNewContext(js(`${declaration("executeCanonicalScreenshot")}\nexecuteCanonicalScreenshot;`), { ...globals, withoutStudentLink });
   const capture = Date.now();
   const payload = { screenshot: pixel.screenshot, captureKind: "detail_preview", detailPreviewLeaseId: lease.leaseId,
     screenshotAuthority: authority, capturedAt: new Date(capture).toISOString() };

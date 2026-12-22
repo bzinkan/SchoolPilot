@@ -3,7 +3,7 @@ import { beforeEach, describe, it } from "node:test";
 import { isScreenShareEnabled, SCREEN_SHARE_LIMITS } from "../src/config/classpilotScreenShare.js";
 import { ScreenShareService } from "../src/services/classpilotScreenShare.js";
 import {
-  openTabAddressForStudent, openTabAddressMatches, screenSharePageUrl,
+  openTabAddressForStudent, openTabAddressMatches, screenSharePageUrl, withoutStudentLink,
 } from "../src/services/classpilotScreenShareLink.js";
 import { memoryScreenShareBackend, ScreenShareStore } from "../src/services/classpilotScreenShareStore.js";
 import { cloudflareRealtime, VideoServiceError, type ScreenShareVideo } from "../src/services/cloudflareRealtime.js";
@@ -25,6 +25,7 @@ class PretendVideo implements ScreenShareVideo {
   open = new Set<string>();
   ice = new Set<string>();
   failCloses = 0;
+  refuseCloses = 0;
   beforePull = async () => {};
   beforePublish = async () => {};
   async newSession() { this.sessions += 1; return `video-${this.sessions}`; }
@@ -37,6 +38,7 @@ class PretendVideo implements ScreenShareVideo {
   async answer() {}
   async close(sessionId: string, mid: string) {
     if (this.failCloses > 0) { this.failCloses -= 1; throw new VideoServiceError("busy", 503); }
+    if (this.refuseCloses > 0) { this.refuseCloses -= 1; throw new VideoServiceError("not closed", 200, "close_track_error"); }
     if (!this.open.delete(`${sessionId}/${mid}`)) throw new VideoServiceError("gone", 200, "close_track_error");
   }
   async iceServers() {
@@ -115,10 +117,10 @@ describe("share my screen: who may watch", () => {
     assert.deepEqual(await statuses(shareId), { "student-1": "not_opened", "student-2": "not_opened" });
     const { ticket, iceServers } = await service.open(one!.code);
     assert.equal(iceServers.length, 1);
-    await assert.rejects(service.open(one!.code), refused(403));
     assert.notEqual(ticket, one!.code);
     await assert.rejects(service.connect(two!.code), refused(403), "a link is not a ticket");
     const { attempt } = await service.connect(ticket);
+    await assert.rejects(service.open(one!.code), refused(403), "a link is spent once its page connects");
     assert.deepEqual(await statuses(shareId), { "student-1": "connecting", "student-2": "not_opened" });
     await service.answer(ticket, attempt, WATCH_ONLY);
     assert.deepEqual(await service.report(ticket, { playing: true, bytes: 10 }), { connected: true });
@@ -355,13 +357,50 @@ describe("share my screen: a Chromebook that sleeps", () => {
   });
 });
 
+describe("share my screen: when the network is slow", () => {
+  it("lets a page whose answer was lost open its link again, in place of the first", async () => {
+    const shareId = await liveShare();
+    const [link, late] = await service.invite(teacher, shareId, [student(1), student(2)]);
+    const lost = await service.open(link!.code);
+    const { ticket } = await service.open(link!.code);
+    assert.equal(video.ice.has(lost.iceServers[0]!.username!), false, "the first answer's route is cancelled");
+    await assert.rejects(service.connect(lost.ticket), refused(403));
+    await service.connect(ticket);
+    await assert.rejects(service.open(link!.code), refused(403));
+    await service.open(late!.code);
+    now += 16_000;
+    await assert.rejects(service.open(late!.code), refused(403), "only for a moment");
+  });
+
+  it("does not turn students away because the teacher's own start took long", async () => {
+    video.beforePublish = async () => { now += 40_000; };
+    const { shareId } = await service.start({ ...teacher, teachingSessionId: "class" });
+    await service.publish(teacher, shareId, OFFER, "0");
+    now += 30_000;
+    await service.goLive(teacher, shareId);
+    const { ticket } = await watching(shareId, 1);
+    now += 30_000;
+    assert.deepEqual(await service.report(ticket, { playing: true, bytes: 5 }), { connected: true });
+  });
+
+  it("asks again when the video service says it could not close a picture", async () => {
+    const shareId = await liveShare();
+    await watching(shareId, 1);
+    video.refuseCloses = 1;
+    await service.stop(teacher, shareId);
+    assert.deepEqual([...video.open], []);
+  });
+});
+
 describe("share my screen: the school's month", () => {
   it("counts what students received, never more than the time allows", async () => {
     const shareId = await liveShare();
     const { ticket } = await watching(shareId, 1);
     now += 5_000;
     await service.report(ticket, { playing: true, bytes: 9e15 });
-    assert.equal(await store.addUsage("school", 0, now), 1_000 + 2_000_000);
+    assert.equal(await store.addUsage("school", 0, now), 1_000_000);
+    for (let again = 1; again <= 50; again += 1) await service.report(ticket, { playing: true, bytes: 9e15 * (again % 2) });
+    assert.equal(await store.addUsage("school", 0, now), 1_000_000, "reporting more often claims no more");
   });
 
   it("ends a share at the limit and starts no other until the next month", async () => {
@@ -398,6 +437,16 @@ describe("share my screen: each student's own link", () => {
     for (const [stored, sent] of [["https://example.test/a", "https://example.test/b"], ["https://example.test/a", `https://example.test/a#${code}`],
       [mine, `${mine}#other`], [mine, `https://example.test/#${code}`], [mine, undefined], [undefined, undefined]]) {
       assert.equal(openTabAddressMatches(stored, sent), false);
+    }
+  });
+});
+
+describe("share my screen: what a Chromebook reports back", () => {
+  it("loses the student's own part and keeps every other address as it is", () => {
+    const mine = screenSharePageUrl();
+    assert.equal(withoutStudentLink(`${mine}#anything`), mine);
+    for (const other of [mine, "https://example.test/a#part", `https://example.test/?u=${mine}#x`, "", null, undefined, 5]) {
+      assert.equal(withoutStudentLink(other), other);
     }
   });
 });

@@ -17,6 +17,12 @@ export function openTabAddressForStudent(storedUrl: string, linkPart: string): s
   return `${storedUrl}#${linkPart}`;
 }
 
+/** An address as a student's Chromebook reported it, without their own part. */
+export function withoutStudentLink<T>(address: T): T | string {
+  const page = screenSharePageUrl();
+  return typeof address === "string" && address.startsWith(`${page}#`) ? page : address;
+}
+
 /** What a task may deliver for a stored open-tab command. */
 export function openTabAddressMatches(storedUrl: unknown, sentUrl: unknown): boolean {
   if (typeof storedUrl !== "string" || typeof sentUrl !== "string") return false;

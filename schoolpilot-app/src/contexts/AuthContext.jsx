@@ -1,6 +1,7 @@
 import { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import api, { setApiToken } from '../shared/utils/api';
+import { finishBeforeSignOut } from '../lib/beforeSignOut';
 import { saveToken, loadToken, clearToken } from '../native/storage';
 import { clearMyDeskQueries } from '../products/classpilot/lib/myDeskModel';
 
@@ -224,6 +225,7 @@ export function AuthProvider({ children }) {
     privateNotebookIdentityRef.current = null;
     setPrivateNotebookAuthReady(false);
     setLoading(true);
+    await finishBeforeSignOut();
     try {
       await api.post('/auth/logout');
     } catch {

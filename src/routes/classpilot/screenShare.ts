@@ -7,6 +7,7 @@ import { authenticate } from "../../middleware/authenticate.js";
 import { requireClasspilotEntitlement } from "../../middleware/requireClasspilotEntitlement.js";
 import { requireRole } from "../../middleware/requireRole.js";
 import { requireSchoolContext } from "../../middleware/requireSchoolContext.js";
+import { runWithTenantContext } from "../../middleware/tenantContext.js";
 import { logAudit } from "../../services/audit.js";
 import { CLASSPILOT_DELIVERY_BATCH_SIZE, getActiveClassOwnersForStudents, getActiveSessionsForStudents,
   getActiveSupervisionForStudents, getClasspilotSessionStudentRoster, getTeachingSessionByIdAndSchool,
@@ -85,15 +86,19 @@ router.post("/screen-shares", ...teaching, endpoint(async (req, res) => {
   if (!await teachesNow(who.schoolId, teachingSessionId, who.teacherId)) {
     throw new ScreenShareRefused("Start your class before sharing your screen.", 409, "SCREEN_SHARE_NO_CLASS");
   }
+  // The video service can be slow. It must never hold a database connection.
+  await res.locals.releaseTenantContext?.();
   const share = await screenShareService().start({ ...who, teachingSessionId });
-  await logAudit({ schoolId: who.schoolId, userId: who.teacherId, userEmail: req.authUser!.email,
+  await runWithTenantContext({ schoolId: who.schoolId }, () => logAudit({
+    schoolId: who.schoolId, userId: who.teacherId, userEmail: req.authUser!.email,
     userRole: res.locals.membershipRole, action: "classpilot.screen_share.start",
-    entityType: "screen_share", entityId: share.shareId, changes: { teachingSessionId } });
+    entityType: "screen_share", entityId: share.shareId, changes: { teachingSessionId } }));
   return share;
 }));
 
 router.post("/screen-shares/:id/publish", ...teaching, endpoint(async (req, res) => {
   const body = z.object({ offerSdp: sdp, mid: z.string().min(1).max(16) }).strict().parse(req.body);
+  await res.locals.releaseTenantContext?.();
   return screenShareService().publish(owner(req, res), shareId.parse(req.params.id), body.offerSdp, body.mid);
 }));
 
@@ -160,26 +165,33 @@ router.post("/screen-shares/:id/stop", ...signedIn, endpoint(async (req, res) =>
 // ---- The student's page. No staff sign-in: the link, then the ticket, is the proof. ----
 
 const ticketOf = (req: Request) => /^Bearer (\S{1,256})$/.exec(req.get("authorization") ?? "")?.[1];
+const tooMany = { error: "Too many requests. Wait a moment.", code: "SCREEN_SHARE_RATE_LIMITED" };
+// A whole school shares one address, so only refused requests count against it.
+// The most a real school makes is one for each page still open when shares end.
+const refusedLimiter = rateLimit({
+  windowMs: 60_000, max: 3_000, skipSuccessfulRequests: true, standardHeaders: false, legacyHeaders: false, message: tooMany,
+});
+// One page: a report every second or so while it reconnects, and the steps between.
 const watchLimiter = rateLimit({
-  windowMs: 60_000, max: 60, standardHeaders: true, legacyHeaders: false,
+  windowMs: 60_000, max: 150, standardHeaders: true, legacyHeaders: false,
   keyGenerator: (req) => createHash("sha256").update(ticketOf(req) ?? "none").digest("base64url"),
-  message: { error: "Too many requests. Wait a moment.", code: "SCREEN_SHARE_RATE_LIMITED" },
+  message: tooMany,
 });
 
-router.post("/screen-share/watch/open", watchLimiter, endpoint(async (req) => {
+router.post("/screen-share/watch/open", refusedLimiter, watchLimiter, endpoint(async (req) => {
   nothing.parse(req.body);
   return screenShareService().open(ticketOf(req));
 }));
-router.post("/screen-share/watch/connect", watchLimiter, endpoint(async (req) => {
+router.post("/screen-share/watch/connect", refusedLimiter, watchLimiter, endpoint(async (req) => {
   nothing.parse(req.body);
   return screenShareService().connect(ticketOf(req));
 }));
-router.post("/screen-share/watch/answer", watchLimiter, endpoint(async (req) => {
+router.post("/screen-share/watch/answer", refusedLimiter, watchLimiter, endpoint(async (req) => {
   const body = z.object({ attempt: z.number().int().positive(), answerSdp: sdp }).strict().parse(req.body);
   await screenShareService().answer(ticketOf(req), body.attempt, body.answerSdp);
   return { ok: true };
 }));
-router.post("/screen-share/watch/report", watchLimiter, endpoint(async (req) => {
+router.post("/screen-share/watch/report", refusedLimiter, watchLimiter, endpoint(async (req) => {
   const body = z.object({ playing: z.boolean(), bytes: z.number().int().nonnegative() }).strict().parse(req.body);
   return screenShareService().report(ticketOf(req), body);
 }));

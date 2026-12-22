@@ -34,6 +34,7 @@ let sockets: typeof import("../src/realtime/ws-broadcast.js");
 let school: School, otherSchool: School, owner: User, otherTeacher: User, office: User, session: TeachingSession;
 let server: Server, videoServer: Server, origin = "";
 const videoOpen = new Set<string>();
+const cache = new Map<string, string>();
 type Chromebook = { studentId: string; studentSessionId: string; deviceId: string; socket: WebSocket | null; opened: string[] };
 const chromebooks: Chromebook[] = [];
 
@@ -92,7 +93,6 @@ before(async () => {
   ({ signUserToken } = await import("../src/services/jwt.js"));
   realtime = await import("../src/services/classpilotRealtimeStatus.js");
   sockets = await import("../src/realtime/ws-broadcast.js");
-  const cache = new Map<string, string>();
   realtime.setClasspilotRealtimeStatusCommandForTests(async (args) => {
     if (args[0] === "MGET") return args.slice(1).map((key) => cache.get(key) ?? null);
     if (args[0] === "EVAL" && args[3] && args[5]?.startsWith("{")) { cache.set(args[3], args[5]); return args[5]; }
@@ -214,6 +214,31 @@ test("a class sees the teacher's screen, each through a link of their own, until
   assert.equal(await stillOpen(), 0);
   for (const ticket of tickets) assert.equal((await page("report", ticket, { playing: true, bytes: 1 })).status, 410);
   assert.equal((await staff(`/screen-shares/${shareId}/students`, students(1))).status, 410);
+});
+
+test("a Chromebook that reports its link before the page hides it leaves no code behind", async () => {
+  const shareId = await shareScreen();
+  const [book] = chromebooks;
+  book!.opened.length = 0;
+  ok(await staff(`/screen-shares/${shareId}/students`, students(1)));
+  const link = book!.opened[0]!, secret = link.split("#")[1]!.slice(37);
+  const { createStudentToken } = await import("../src/services/deviceJwt.js");
+  const device = `Bearer ${createStudentToken({ schoolId: school.id, studentId: book!.studentId, deviceId: book!.deviceId, sessionId: book!.studentSessionId })}`;
+  ok(await send("/device/heartbeat", device, { activeTabUrl: link, activeTabTitle: "Synthetic", allOpenTabs: [{ url: link, title: "Synthetic" }] }));
+
+  const { default: db } = await import("../src/db.js");
+  const saved = (query: string) => inTenant({ schoolId: school.id }, async () => (await db.execute(query)).rows);
+  const [command] = await saved(`select id from classpilot_commands where command_type = 'open-tab' and school_id = '${school.id}' order by created_at desc limit 1`);
+  const binding = { schoolId: school.id, studentId: book!.studentId, studentSessionId: book!.studentSessionId, deviceId: book!.deviceId };
+  const { receipts } = ok(await send("/device/command-acks", device, { acks: [{ ackId: randomUUID(), commandId: command!.id, ackState: "completed",
+    ...binding, result: { openedUrl: link, kept: "yes" } }] }));
+
+  const pages = JSON.stringify(await saved(`select active_tab_url from heartbeats where school_id = '${school.id}'`));
+  const answers = JSON.stringify(await saved(`select result from classpilot_command_targets where command_id = '${command!.id}'`));
+  assert.ok(pages.includes(PAGE), "the page itself is still reported");
+  assert.match(answers, /"kept":"yes"/, JSON.stringify(receipts));
+  for (const place of [pages, answers, ...cache.values()]) assert.equal(place.includes(secret), false);
+  ok(await staff(`/screen-shares/${shareId}/stop`, {}));
 });
 
 test("a student who signs out stops seeing the screen, and the rest go on", async () => {

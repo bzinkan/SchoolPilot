@@ -15,6 +15,7 @@ const entry = `
 import React,{useState}from'react';import{createRoot}from'react-dom/client';import{QueryClientProvider}from'@tanstack/react-query';
 import{queryClient}from'/src/lib/queryClient.js';import{snapshotCommandRecipients}from'/src/products/classpilot/lib/dashboardCommandContext.js';
 import ScreenShareProvider from'/src/products/classpilot/screenShare/ScreenShareProvider.jsx';import ScreenShareButton from'/src/products/classpilot/components/ScreenShareButton.jsx';import'/src/index.css';
+import{finishBeforeSignOut}from'/src/lib/beforeSignOut.js';window.signOut=finishBeforeSignOut;
 const students=[{studentId:'a',studentName:'Alex Example'},{studentId:'b',studentName:'Blair Example',flightPathActive:true},{studentId:'c',studentName:'Casey Example'}];
 function Harness(){const[page,setPage]=useState('class'),[viewer,setViewer]=useState('teacher-a');window.goTo=setPage;window.signInAs=setViewer;
 window.available??=['a','b','c'];window.chosen??=['a','b'];
@@ -60,6 +61,7 @@ function pretend() {
     window.asked = options;
     if (window.refuse) throw new DOMException('No', 'NotAllowedError');
     window.shared = window.drawing();
+    if (window.stopAtOnce) for (const track of window.shared.getTracks()) track.stop();
     return window.shared;
   };
 }
@@ -236,6 +238,37 @@ test("Chrome's own stop, the server's end and a sign-out all stop the capture", 
     await page.evaluate(() => window.signInAs('teacher-b'));
     await page.getByTestId('screen-share-bar').waitFor({ state: 'hidden', ...WAIT });
     assert.equal(await sharing(), false);
+  } finally { await close(); }
+});
+
+test('signing out tells the server first, and never waits long for it', async () => {
+  const { page, asked, share, sharing, now, close } = await teacher();
+  try {
+    await page.evaluate(() => window.signOut());
+    assert.equal(asked('/stop').length, 0, 'nothing is shared, so there is nothing to wait for');
+    await share();
+    await page.getByTestId('screen-share-bar').waitFor(WAIT);
+    await page.evaluate(() => window.signOut());
+    assert.equal(asked('/stop').length, 1, 'told before the sign-in ends');
+    assert.equal(await sharing(), false);
+
+    await share();
+    await page.getByTestId('screen-share-bar').waitFor(WAIT);
+    now.stop = { status: 503, json: {} };
+    const waited = await page.evaluate(async () => { const from = performance.now(); await window.signOut(); return performance.now() - from; });
+    assert.ok(waited < 4_000, `waited ${waited} ms`);
+    assert.equal(await sharing(), false);
+  } finally { await close(); }
+});
+
+test("a screen Chrome has already stopped is never shown as shared", async () => {
+  const { page, asked, share, close } = await teacher();
+  try {
+    await page.evaluate(() => { window.stopAtOnce = true; });
+    await share();
+    await page.getByText('Nothing was shared. Choose what to share when you are ready.').waitFor(WAIT);
+    assert.equal(await page.getByTestId('screen-share-bar').count(), 0);
+    assert.equal(asked('/screen-shares').length, 0);
   } finally { await close(); }
 });
 

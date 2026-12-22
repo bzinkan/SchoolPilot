@@ -3,6 +3,7 @@
 import { chooseScreen, connectionSettings, offerScreen, waitForConnection } from './video.js';
 
 const HEARTBEAT_MS = 5_000;
+const ANSWER_MS = 10_000;
 // The server ends a share it has not heard from for 45 seconds. This page lets
 // go first, so nobody is left watching something the teacher thinks is over.
 const GIVE_UP_MS = 40_000;
@@ -64,7 +65,7 @@ export function createTeacherShare(request) {
     if (share !== live) return;
     const askedAt = performance.now();
     try {
-      const answer = await post(share, `/${share.shareId}/heartbeat`);
+      const answer = await post(share, `/${share.shareId}/heartbeat`, {}, { timeout: ANSWER_MS });
       if (share !== live) return;
       share.heardAt = performance.now();
       if (answer.state === 'ended') {
@@ -119,6 +120,11 @@ export function createTeacherShare(request) {
       // Chrome's own "Stop sharing" button ends it too.
       track.addEventListener('ended', () => { if (share === live) void end('stopped'); });
       set({ status: 'starting', teachingSessionId, className, people: [], unavailable: {}, watching: {} });
+      // It can already have been pressed, while an earlier share was ending.
+      if (track.readyState === 'ended') {
+        letGo(); set(IDLE);
+        throw problem('Nothing was shared. Choose what to share when you are ready.', 'NOT_CHOSEN');
+      }
       const stillMine = () => { if (share !== live) throw problem('Sharing was stopped.', 'STOPPED'); };
       try {
         const { shareId, iceServers, secondsLeft } = await post(share, '', { teachingSessionId });
