@@ -83,7 +83,16 @@ test('school settings retain separate drafts across sections and save only the s
   await page.getByLabel('Maximum tabs per student').fill('7'); await page.getByLabel('Website domains (comma-separated)').fill('games.example,other.example');
   await section(page, 'Staff notifications'); await page.getByLabel('Copy recipient').selectOption('recipient-b');
   await section(page, 'Browsing & monitoring'); assert.equal(await page.getByLabel('Maximum tabs per student').inputValue(), '7');
-  await page.getByRole('button', { name: 'Save browsing defaults', exact: true }).click(); await page.getByRole('button', { name: 'Save browsing defaults' }).waitFor();
+  const saveSection = async (section, name) => {
+    const saved = page.waitForResponse(response =>
+      response.request().method() === 'PATCH' &&
+      new URL(response.url()).pathname === '/api/classpilot/admin/settings/' + section
+    );
+    await page.getByRole('button', { name, exact: true }).click();
+    assert.ok((await saved).ok());
+    await page.getByRole('button', { name, exact: true }).waitFor();
+  };
+  await saveSection('classroom', 'Save browsing defaults');
   await page.waitForFunction(() => document.getElementById('school-max-tabs')?.disabled === false);
   assert.equal(state.writes.length, 1); assert.deepEqual(state.writes[0].body, { maxTabsPerStudent: 7, allowedDomains: ['wikipedia.org'], expectedVersion: 'classroom-1' });
   await page.getByLabel('Maximum tabs per student').fill('101'); assert.equal(await page.getByRole('button', { name: 'Save browsing defaults' }).isDisabled(), true);
@@ -91,7 +100,8 @@ test('school settings retain separate drafts across sections and save only the s
   assert.equal(await page.getByLabel('Website domains (comma-separated)').inputValue(), 'games.example,other.example');
   await section(page, 'Staff notifications'); assert.equal(await page.getByLabel('Copy recipient').inputValue(), 'recipient-b');
   await page.getByRole('link', { name: 'Overview', exact: true }).click(); await page.getByRole('button', { name: 'Keep editing' }).click();
-  await page.getByRole('button', { name: 'Save email recipient' }).click(); await page.waitForFunction(() => document.querySelector('#central-email-recipient')?.disabled === false);
+  await saveSection('email', 'Save email recipient');
+  await page.waitForFunction(() => document.querySelector('#central-email-recipient')?.disabled === false);
   assert.equal(state.writes[1].body.centralEmailRecipientUserId, 'recipient-b'); assert.equal(state.writes[1].body.expectedVersion, 'email-1');
   assert.deepEqual(state.errors, []);
 });
