@@ -26,6 +26,22 @@ function respond(persona, options) {
   );
 }
 
+test('the public homepage can read only the onboarding availability flag', () => {
+  const url = baseUrl + '/api/onboarding/config';
+  const home = { requestedPath: '/', persona: personas.anonymous };
+  const read = options => responseBodyFor(home, request({ url, ...options }));
+  assert.deepEqual(read({}), { enabled: false });
+  const fallback = { requestedPath: '/', persona: personas.unlicensedTeacher };
+  assert.deepEqual(responseBodyFor(fallback, request({ url })), { enabled: false });
+  assert.throws(() => responseBodyFor(fallback, request({ url, schoolId: fallback.persona.schoolId })),
+    /preview_api_school_binding_invalid/);
+  assert.throws(() => read({ method: 'POST' }), /preview_api_method_invalid/);
+  assert.throws(() => read({ schoolId: 'unexpected' }), /preview_api_school_binding_invalid/);
+  assert.throws(() => read({ url: url + '?extra=true' }), /preview_api_query_invalid/);
+  assert.throws(() => read({ url: baseUrl + '/api/onboarding/application' }), /preview_api_request_not_allowlisted/);
+  assert.throws(() => respond(personas.anonymous, { url }), /preview_api_request_not_allowlisted/);
+});
+
 test('accepts an exact same-origin, GET-only, school-bound request', () => {
   assert.deepEqual(
     respond(personas.classpilotTeacher, {

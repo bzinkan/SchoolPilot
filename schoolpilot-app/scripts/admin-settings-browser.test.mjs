@@ -17,11 +17,11 @@ function Harness(){const[schoolId,setSchool]=useState('school-a'),[actor,setActo
 createRoot(document.getElementById('root')).render(h(QueryClientProvider,{client:queryClient},h(BrowserRouter,null,h(ThemeProvider,null,h(Harness)))));`;
 before(async () => {
   await mkdir(artifacts, { recursive: true });
-  vite = await createServer({ root, logLevel: 'error', cacheDir: `node_modules/.vite-admin-settings-${process.pid}`, server: { host: '127.0.0.1', port: 0 }, plugins: [{ name: 'settings-fixture', enforce: 'pre',
+  vite = await createServer({ root, logLevel: 'error', cacheDir: process.env.SCHOOLPILOT_VITE_CACHE_DIR || `node_modules/.vite-admin-settings-${process.pid}`, server: { host: '127.0.0.1', port: 0 }, plugins: [{ name: 'settings-fixture', enforce: 'pre',
     transform(_code, id) { if (id.replaceAll('\\', '/').endsWith('/src/contexts/AuthContext.jsx')) return { code: authModule, map: null }; },
     configureServer(server) { server.middlewares.use(async (req, res, next) => { if (!req.url?.startsWith('/__settings')) return next(); res.setHeader('content-type', 'text/html'); res.end(await server.transformIndexHtml(req.url, `<html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="root"></div><script type="module">${entry}</script></body></html>`)); }); },
   }] });
-  await vite.listen(); base = `http://127.0.0.1:${vite.httpServer.address().port}`; browser = await chromium.launch({ headless: true });
+  await vite.listen(); base = `http://127.0.0.1:${vite.httpServer.address().port}`; browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH });
 });
 after(async () => { await browser?.close(); await vite?.close(); });
 async function fixture(t, route = '/classpilot/settings?section=browsing') {
@@ -83,7 +83,16 @@ test('school settings retain separate drafts across sections and save only the s
   await page.getByLabel('Maximum tabs per student').fill('7'); await page.getByLabel('Website domains (comma-separated)').fill('games.example,other.example');
   await section(page, 'Staff notifications'); await page.getByLabel('Copy recipient').selectOption('recipient-b');
   await section(page, 'Browsing & monitoring'); assert.equal(await page.getByLabel('Maximum tabs per student').inputValue(), '7');
-  await page.getByRole('button', { name: 'Save browsing defaults', exact: true }).click(); await page.getByRole('button', { name: 'Save browsing defaults' }).waitFor();
+  const saveSection = async (section, name) => {
+    const saved = page.waitForResponse(response =>
+      response.request().method() === 'PATCH' &&
+      new URL(response.url()).pathname === '/api/classpilot/admin/settings/' + section
+    );
+    await page.getByRole('button', { name, exact: true }).click();
+    assert.ok((await saved).ok());
+    await page.getByRole('button', { name, exact: true }).waitFor();
+  };
+  await saveSection('classroom', 'Save browsing defaults');
   await page.waitForFunction(() => document.getElementById('school-max-tabs')?.disabled === false);
   assert.equal(state.writes.length, 1); assert.deepEqual(state.writes[0].body, { maxTabsPerStudent: 7, allowedDomains: ['wikipedia.org'], expectedVersion: 'classroom-1' });
   await page.getByLabel('Maximum tabs per student').fill('101'); assert.equal(await page.getByRole('button', { name: 'Save browsing defaults' }).isDisabled(), true);
@@ -91,7 +100,8 @@ test('school settings retain separate drafts across sections and save only the s
   assert.equal(await page.getByLabel('Website domains (comma-separated)').inputValue(), 'games.example,other.example');
   await section(page, 'Staff notifications'); assert.equal(await page.getByLabel('Copy recipient').inputValue(), 'recipient-b');
   await page.getByRole('link', { name: 'Overview', exact: true }).click(); await page.getByRole('button', { name: 'Keep editing' }).click();
-  await page.getByRole('button', { name: 'Save email recipient' }).click(); await page.waitForFunction(() => document.querySelector('#central-email-recipient')?.disabled === false);
+  await saveSection('email', 'Save email recipient');
+  await page.waitForFunction(() => document.querySelector('#central-email-recipient')?.disabled === false);
   assert.equal(state.writes[1].body.centralEmailRecipientUserId, 'recipient-b'); assert.equal(state.writes[1].body.expectedVersion, 'email-1');
   assert.deepEqual(state.errors, []);
 });
@@ -131,6 +141,32 @@ test('server access denial removes drafts and protected snapshots instead of off
   assert.equal(await page.getByTestId('school-settings-workspace').count(), 0);
   assert.equal(await page.evaluate(() => window.queryClient.getQueryData(['/api/classpilot/admin/settings', 'school-a', 'viewer-a']) === undefined), true);
   assert.equal(state.writes.length, 0); assert.deepEqual(state.errors, []);
+});
+
+test('mixed schools rotate distinct assigned and shared policies using the school ID', { timeout: 60000 }, async t => {
+  const { page, state } = await fixture(t);
+  await page.route('**/api/classpilot/enrollment-key**', route => {
+    const suffix = route.request().method() === 'POST' ? 'new' : 'old';
+    return route.fulfill({ json: {
+      key: 'root-' + suffix, assignedKey: 'assigned-' + suffix, sharedKey: 'shared-' + suffix,
+      schoolId: 'school-a', schoolSlug: 'cedar-grove',
+    } });
+  });
+  await page.evaluate(() => window.queryClient.invalidateQueries({ queryKey: ['/api/classpilot/enrollment-key'] }));
+  await section(page, 'Sign-in & devices');
+  const policy = async name => JSON.parse(await page.getByLabel(name + ' managed policy').inputValue());
+  assert.equal((await policy('Assigned')).enrollmentKey.Value, 'assigned-old');
+  assert.equal((await policy('Shared')).enrollmentKey.Value, 'shared-old');
+  await page.getByRole('button', { name: 'Rotate setup key' }).click();
+  await page.getByRole('button', { name: 'Save new setup key' }).click();
+  await page.getByText('Setup key saved.', { exact: false }).waitFor();
+  for (const name of ['Assigned', 'Shared']) {
+    const value = await policy(name);
+    assert.equal(value.enrollmentKey.Value, name.toLowerCase() + '-new');
+    assert.equal(value.schoolId.Value, 'school-a');
+    assert.equal(value.schoolSlug, undefined);
+  }
+  assert.deepEqual(state.errors, []);
 });
 
 test('switches require their own save and key rotation is explicitly confirmed', { timeout: 60000 }, async t => {

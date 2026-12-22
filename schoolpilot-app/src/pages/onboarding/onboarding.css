@@ -1,0 +1,101 @@
+.ob {
+  min-height: 100vh;
+  background: var(--school-paper);
+  color: var(--school-ink);
+  font-size: 1rem;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.ob header { border-bottom: 1px solid var(--school-line); background: var(--school-card); }
+.ob .ob-wrap { width: min(1096px, 91%); margin: auto; }
+.ob header .ob-wrap { min-height: 76px; padding: 12px 0; }
+.ob main.ob-wrap { padding: clamp(24px, 4vw, 60px) 0; min-height: 72vh; }
+.ob footer { padding: 28px 0 48px; border-top: 1px solid var(--school-line); }
+.ob h1, .ob h2, .ob .ob-brand { font-family: var(--school-book); font-weight: bold; line-height: 1.15; }
+.ob h1 { font-size: clamp(2.2rem, 5vw, 3.8rem); letter-spacing: -.045em; margin: 20px 0 32px; }
+.ob h2 { font-size: clamp(1.5rem, 2.7vw, 1.95rem); letter-spacing: -.03em; }
+.ob h3 { font-size: 1.125rem; font-weight: bold; }
+.ob .ob-brand { display: flex; gap: 9px; align-items: center; font-size: clamp(1.1rem, 3vw, 1.55rem); letter-spacing: -.05em; text-decoration: none; }
+.ob p, .ob small, .ob details p { color: var(--school-muted); }
+.ob small { font-size: .91rem; }
+.ob a, .ob-link { display: inline-flex; align-items: center; justify-content: center; gap: 6px; color: inherit; font-weight: 650; text-decoration: underline; text-underline-offset: 3px; }
+.ob small a { display: inline; }
+.ob button:not(:disabled), .ob summary, .ob input:is([type=checkbox], [type=radio]) { cursor: pointer; }
+.ob button:disabled { opacity: .6; cursor: wait; }
+.ob :focus-visible { outline: 3px solid #3875c3; outline-offset: 4px; }
+.ob .ob-progress, .ob .ob-progress li, .ob-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.ob-row { justify-content: space-between; }
+.ob .ob-progress li { color: var(--school-muted); font-size: .87rem; gap: 7px; font-weight: 600; }
+.ob .ob-progress b { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--school-sky); }
+.ob .ob-progress li[aria-current] { color: var(--school-ink); }
+.ob .ob-progress [aria-current] b { background: var(--school-amber); color: #152f49; }
+.ob .ob-progress li + li::before { content: ""; width: 32px; height: 1px; background: var(--school-line); }
+.ob [hidden] { display: none; }
+.ob-grid, .ob-fields { display: grid; gap: 16px; align-items: start; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.ob-grid { grid-template-columns: minmax(0, 1.55fr) minmax(320px, 1fr); gap: clamp(24px, 5vw, 74px); }
+.ob fieldset, .ob-grid > *, .ob-stack > * { min-width: 0; }
+.ob .ob-stack { display: flex; flex-direction: column; gap: 16px; }
+.ob aside { position: sticky; top: 24px; }
+.ob-intro p { margin-top: 6px; }
+.ob .ob-narrow { max-width: 580px; }
+.ob-card, .ob-option { border: 1px solid var(--school-line); background: var(--school-card); border-radius: 16px; }
+.ob-card, .ob-quote { padding: clamp(20px, 2.7vw, 32px); }
+.ob-card > .ob-intro, .ob-stack > .ob-intro { margin-top: 12px; }
+.ob-CLASSPILOT { --accent: #ffe293; }
+.ob-PASSPILOT { --accent: #cbe3ff; }
+.ob-GOPILOT { --accent: #e2d9ff; }
+.ob-option:has(input:checked) { border-color: var(--school-ink); box-shadow: inset 0 0 0 1px var(--school-ink); }
+.ob .ob-option label { display: grid; grid-template-columns: auto 1fr auto; gap: 14px; padding: 18px 20px 8px; align-items: center; cursor: pointer; }
+.ob-option label span span { display: block; font-weight: 400; font-size: .94rem; color: var(--school-muted); }
+.ob-option label strong { font-size: 1.12rem; }
+.ob .ob-icon { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 12px; color: #152f49; background: var(--accent); }
+.ob-option details { padding: 0 22px 16px 78px; font-size: .9rem; }
+.ob summary, .ob label, .ob legend { font-weight: 650; }
+.ob summary { width: fit-content; text-decoration: underline; text-underline-offset: 3px; }
+.ob details p, .ob details form { margin-top: 10px; }
+.ob input:not([type=checkbox], [type=radio]), .ob textarea {
+  display: block; width: 100%; margin-top: 6px; font-weight: normal; padding: 10px 12px;
+  border: 1px solid var(--school-muted); border-radius: 9px; background: var(--school-card);
+}
+.ob input[type=file]::file-selector-button { color: inherit; cursor: pointer; text-decoration: underline; font-weight: 600; margin-right: 10px; }
+.ob input[readonly] { background: var(--school-sky); }
+.ob input[type=checkbox], .ob input[type=radio] { width: 21px; height: 21px; accent-color: #1d5180; flex-shrink: 0; }
+.ob-options label, .ob-check { display: flex; align-items: center; gap: 12px; padding-top: 10px; }
+.ob .ob-quote { background: #152f49; color: #fff; border-radius: 20px; box-shadow: 0 10px 30px #1c466316; }
+.ob .ob-quote p { color: #d6e8f2; }
+.ob .ob-quote dl { margin: 16px 0; font-size: .94rem; }
+.ob .ob-quote dl div { display: flex; justify-content: space-between; gap: 8px; margin-top: 5px; }
+.ob .ob-total { border-top: 1px solid #52718d; padding-top: 16px; }
+.ob-total b { display: block; font-size: clamp(2.1rem, 3.8vw, 3.3rem); line-height: 1.25; letter-spacing: -.045em; font-variant-numeric: tabular-nums; }
+.ob .ob-action, .ob .ob-secondary { display: inline-flex; align-items: center; justify-content: center; padding: 12px 18px; font-weight: 700; gap: 10px; border-radius: 10px; text-decoration: none; }
+.ob .ob-action { color: #152f49; background: var(--school-amber); }
+.ob .ob-action:hover { background: #ffdc70; }
+.ob .ob-secondary { border: 1px solid currentColor; }
+.ob .ob-secondary:hover { background: var(--school-sky); }
+.ob .ob-back { margin-top: 20px; }
+.ob .ob-note { background: var(--school-sky); border-radius: 10px; padding: 16px; }
+.ob code, .ob pre { display: block; font-size: .9rem; white-space: pre-wrap; margin: 8px 0; }
+.ob .ob-checklist { list-style: decimal; padding-left: 24px; }
+.ob-checklist li { margin-bottom: 12px; }
+.ob-status { padding: 4px 12px; font-size: .9rem; border-radius: 24px; color: #152f49; background: var(--accent); }
+.ob-alert { position: sticky; top: 6px; z-index: 1; padding: 12px 18px; margin-bottom: 18px; border-radius: 12px; background: #ffe5dd; color: #832717; display: flex; align-items: center; justify-content: space-between; gap: 18px; }
+.ob-alert button { font-size: 1.6rem; min-width: 30px; }
+.ob-success { background: #d9f6e2; color: #15492d; }
+
+@media (max-width: 820px) {
+  .ob-grid { grid-template-columns: 1fr; }
+  .ob aside { position: static; }
+}
+@media (max-width: 560px) {
+  .ob header button { font-size: .88rem; }
+  .ob .ob-brand svg { width: 28px; }
+  .ob .ob-progress { gap: 8px; }
+  .ob .ob-progress li { font-size: .77rem; gap: 4px; }
+  .ob .ob-progress b { width: 21px; height: 21px; }
+  .ob .ob-progress li + li::before { display: none; }
+  .ob .ob-option label { padding: 14px 14px 6px; gap: 10px; }
+  .ob-option details { padding-left: 14px; }
+  .ob .ob-fields { grid-template-columns: 1fr; }
+  .ob .ob-icon { width: 36px; height: 36px; }
+  .ob h1 { margin: 16px 0 20px; }
+}

@@ -2652,6 +2652,9 @@ test('terminal read denials stop clock and lifecycle replay and recover only aft
     await aggregatePage.clock.fastForward(1000);
     const reconciliationsBefore = aggregate.requests.length;
     await lifecycleBurst(aggregatePage);
+    await waitUntil(() => aggregate.requests.length > reconciliationsBefore,
+      'a lifecycle burst triggers reconciliation after the checked retry');
+    // Keep the quiet period after the first request to catch duplicate reads.
     await settle();
     assert.equal(aggregate.requests.length, reconciliationsBefore + 1);
     assert.deepEqual(aggregateHarness.pageErrors, []);
@@ -4281,8 +4284,13 @@ test('chat start: a tile Message button opens an empty thread with the reply box
   const reply = storedChatMessage({ id: CHAT_REPLY_ID, senderId: ADMIN_ID, senderType: 'teacher', content: FIRST_MESSAGE_TEXT, deliveryStatus: 'sent' });
   fixture.setReplyResponder(async () => ({ message: reply, queued: true }));
   await page.keyboard.type(FIRST_MESSAGE_TEXT);
+  const posted = page.waitForResponse(response =>
+    response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/teacher/reply'
+  );
   await page.keyboard.press('Enter');
   await threadText(page, FIRST_MESSAGE_TEXT).waitFor();
+  // The optimistic message can appear before the request reaches the fixture.
+  assert.ok((await posted).ok());
   const replies = fixture.mutations.filter(mutation => mutation.pathname === '/api/teacher/reply');
   assert.equal(replies.length, 1, 'Exactly one message is posted');
   assert.equal(replies[0].body.studentId, STUDENT_ID);

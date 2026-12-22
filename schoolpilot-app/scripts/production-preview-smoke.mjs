@@ -461,9 +461,19 @@ export function responseBodyFor(
 ) {
   const requestUrl = new URL(request.url());
   const { pathname } = requestUrl;
+  const noQuery = () => assertExactQuery(requestUrl, []);
+  if (
+    pathname === '/api/onboarding/config' &&
+    testCase.requestedPath === '/' &&
+    [personas.anonymous, personas.unlicensedTeacher].includes(testCase.persona)
+  ) {
+    // The public flag is read without a school, even on the fallback homepage.
+    validateApiRequestEnvelope(testCase, request, requestUrl, null);
+    noQuery();
+    return { enabled: false };
+  }
   validateApiRequestEnvelope(testCase, request, requestUrl);
 
-  const noQuery = () => assertExactQuery(requestUrl, []);
   if (pathname === '/api/auth/me') {
     noQuery();
     return testCase.persona.auth;

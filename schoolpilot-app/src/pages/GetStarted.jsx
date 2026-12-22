@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import api from '../shared/utils/api';
+import OnboardingLink from './onboarding/OnboardingLink';
 
 export default function GetStarted() {
   const [form, setForm] = useState({
@@ -97,6 +98,7 @@ export default function GetStarted() {
           <p style={{ fontSize: 18, color: '#94a3b8', lineHeight: 1.7 }}>
             Tell us about your school and what you want to set up. We'll follow up with onboarding, IT, and billing next steps.
           </p>
+          <OnboardingLink className="inline-block mt-4 underline text-amber-300">Check pricing and set up your school</OnboardingLink>
         </div>
 
         {submitted ? (

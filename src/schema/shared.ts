@@ -643,6 +643,7 @@ export const schoolInquiries = pgTable(
   {
     id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
     schoolName: text("school_name").notNull(),
+    onboarding: jsonb("onboarding").$type<import("../services/onboardingPolicy.js").OnboardingState>(),
     domain: text("domain"),
     contactName: text("contact_name").notNull(),
     contactEmail: text("contact_email").notNull(),
@@ -661,6 +662,8 @@ export const schoolInquiries = pgTable(
     processedBy: text("processed_by"),
   },
   (table) => [
+    uniqueIndex("school_inquiries_onboarding_school_idx").on(table.schoolId)
+      .where(sql`${table.onboarding} is not null and ${table.schoolId} is not null`),
     index("school_inquiries_status_idx").on(table.status),
     index("school_inquiries_email_idx").on(table.contactEmail),
   ]

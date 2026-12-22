@@ -134,8 +134,14 @@ try {
   assert.equal(actions.at(-1).body.revision,1);
   assert.equal(await page.getByRole('button',{name:'Mark reviewed',exact:true}).count(),2,'Acknowledgment must leave both assessments available for review');
   assert(report.alerts.every(alert=>!alert.reviewed_at),'Acknowledgment does not classify or review alerts');
+  // The filter already contains “Reviewed” before any alert has been reviewed.
+  const reviewSaved = page.waitForResponse(response =>
+    response.request().method() === 'POST' &&
+    new URL(response.url()).pathname === '/api/classpilot/safety-center/alerts/alert-a/review'
+  );
   await page.getByRole('button',{name:'Mark reviewed',exact:true}).first().click();
-  await page.waitForFunction(()=>document.body.textContent.includes('Reviewed'));
+  assert.ok((await reviewSaved).ok());
+  await page.getByText('Reviewed', { exact: true }).and(page.locator(':not(option)')).waitFor();
   assert.equal(actions.at(-1).body.action,'review');
   await page.getByRole('button',{name:'Stop alerts for this URL',exact:true}).first().click();
   await page.getByRole('alertdialog').waitFor();

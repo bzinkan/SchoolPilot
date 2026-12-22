@@ -66,6 +66,10 @@ const RLS_SERIAL = new Set([
 ]);
 
 const DB_SERIAL = new Set([
+  "onboarding.integration.test.ts",
+  "onboarding-classrooms.integration.test.ts",
+  "onboarding-billing.integration.test.ts",
+  "onboarding-setup.integration.test.ts",
   "billing-send-invoice.integration.test.ts",
   "billing-webhook.integration.test.ts",
   "classpilot-apps-migration.test.ts",

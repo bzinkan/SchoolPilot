@@ -850,7 +850,19 @@ export async function getSchoolsByDomain(
   return db
     .select()
     .from(schools)
-    .where(and(eq(schools.domain, domain.toLowerCase()), isNull(schools.deletedAt)))
+    // Onboarded schools can use a different student domain. Only an
+    // approved, provisioned ClassPilot school can claim it. Never broaden
+    // staff login or let an unverified application affect existing schools.
+    .where(and(isNull(schools.deletedAt), sql`
+      CASE WHEN EXISTS (
+        SELECT 1 FROM school_inquiries i WHERE i.school_id = ${schools.id} AND i.onboarding IS NOT NULL
+      ) THEN EXISTS (
+        SELECT 1 FROM school_inquiries i WHERE i.school_id = ${schools.id}
+          AND i.onboarding->>'decision' = 'approved'
+          AND i.onboarding->>'studentDomain' = ${domain.toLowerCase()}
+          AND (i.onboarding->'activated'->>'CLASSPILOT') IS NOT NULL
+      ) ELSE ${schools.domain} = ${domain.toLowerCase()} END
+    `))
     .orderBy(asc(schools.createdAt), asc(schools.id));
 }
 
@@ -962,13 +974,14 @@ export class SchoolDomainInUseError extends Error {
  */
 export async function createSchoolWithDomainGuard(
   data: InsertSchool,
-  options: { acknowledgeExistingDomain?: boolean } = {}
+  options: { acknowledgeExistingDomain?: boolean } = {},
+  database: typeof db = db
 ): Promise<{ school: School; sharedDomainWith: string[] }> {
   const domain = normalizeDomain(data.domain);
   if (!domain) {
-    return { school: await createSchool(data), sharedDomainWith: [] };
+    return { school: await createSchool(data, database), sharedDomainWith: [] };
   }
-  return db.transaction(async (tx) => {
+  return database.transaction(async (tx) => {
     const transactionDb = tx as unknown as typeof db;
     await transactionDb.execute(
       sql`select pg_advisory_xact_lock(hashtextextended(${`school-domain:${domain}`}, 0::bigint))`
@@ -2177,10 +2190,10 @@ export async function searchStudents(
   return query;
 }
 
-export async function bulkCreateStudents(data: InsertStudent[]): Promise<Student[]> {
+export async function bulkCreateStudents(data: InsertStudent[], connection: Pick<typeof db, "transaction"> = db): Promise<Student[]> {
   if (data.length === 0) return [];
   const normalized = data.map(normalizeStudentEmailFields);
-  return db.transaction(async (tx) => {
+  return connection.transaction(async (tx) => {
     await takeStaffIdentityLocks(
       tx as unknown as typeof db,
       normalized.flatMap((student) =>
@@ -6503,9 +6516,10 @@ export async function createHomeroom(
 }
 
 export async function createHomeroomWithPrimaryTeacher(
-  data: InsertHomeroom
+  data: InsertHomeroom,
+  database: typeof db = db
 ): Promise<Homeroom> {
-  return db.transaction(async (tx) => {
+  return database.transaction(async (tx) => {
     const lifecycleLocked = await lockStaffAssignmentLifecycleSchool(
       tx as unknown as Parameters<typeof lockStaffAssignmentLifecycleSchool>[0],
       data.schoolId
