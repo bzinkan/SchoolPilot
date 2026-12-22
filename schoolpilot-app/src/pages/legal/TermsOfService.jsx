@@ -28,7 +28,7 @@ export default function TermsOfService() {
       {/* Content */}
       <div className="container mx-auto px-4 py-12 max-w-4xl">
         <h1 className="text-4xl font-bold text-slate-900 mb-8">Terms of Service</h1>
-        <p className="text-slate-600 mb-8">Last updated: November 9, 2026</p>
+        <p className="text-slate-600 mb-8">Last updated: December 22, 2026</p>
 
         <div className="prose prose-slate max-w-none space-y-8">
           <section>
@@ -144,8 +144,8 @@ export default function TermsOfService() {
               <li>Automatic renewal unless cancelled before the renewal date</li>
             </ul>
             <p className="text-slate-700 leading-relaxed mt-4">
-              Pricing and plan details are available on request. We reserve the right to
-              modify pricing with 30 days notice.
+              Current prices are listed on <a href="/#pricing" className="text-amber-600 hover:text-amber-700 underline">our website</a>.
+              We reserve the right to modify pricing with 30 days notice.
             </p>
           </section>
 

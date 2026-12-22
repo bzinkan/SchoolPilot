@@ -2,6 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, Pause, Play } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useLicenses } from '../contexts/LicenseContext';
+import {
+  LARGE_SCHOOL_ONE_APP_PER_STUDENT, LARGE_SCHOOL_STUDENTS, MINIMUM_YEARLY_ORDER_DOLLARS,
+  MONITORING_24_7_PER_STUDENT, perStudentRateDollars,
+} from '../shared/utils/pricing';
 import schoolScene from './school-day.svg';
 import './schoolDay.css';
 
@@ -37,6 +41,12 @@ const PRODUCTS = [
       duration: '26s', start: '-13.312s', scale: 0.59,
     },
   },
+];
+
+const PRICE_ROWS = [
+  { apps: 1, label: 'Any one app' },
+  { apps: 2, label: 'Any two apps' },
+  { apps: 3, label: 'All three apps' },
 ];
 
 function Brand() {
@@ -121,6 +131,58 @@ function SchoolScene() {
   );
 }
 
+// Every figure comes from the file the invoice preview uses.
+function Pricing() {
+  const section = useRef(null);
+  const largeSchool = LARGE_SCHOOL_STUDENTS.toLocaleString('en-US');
+  const oneAppCap = (LARGE_SCHOOL_STUDENTS * LARGE_SCHOOL_ONE_APP_PER_STUDENT).toLocaleString('en-US');
+
+  // The page renders after the browser has already looked for the #pricing target.
+  useEffect(() => {
+    if (window.location.hash === '#pricing') section.current.scrollIntoView();
+  }, []);
+
+  return (
+    <section ref={section} id="pricing" className="sd-sky" aria-labelledby="sd-pricing-title">
+      <div className="sd-wrap sd-pricing">
+        <div className="sd-pricing-intro">
+          <h2 id="sd-pricing-title">Pricing</h2>
+          <p>Prices are per student, per year. Every app costs the same, so choose the ones your school needs.</p>
+        </div>
+        <div>
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Price per student, per year</th>
+                <th scope="col">Under {largeSchool} students</th>
+                <th scope="col">{largeSchool} students or more</th>
+              </tr>
+            </thead>
+            <tbody>
+              {PRICE_ROWS.map(({ apps, label }) => (
+                <tr key={apps}>
+                  <th scope="row">{label}</th>
+                  <td>${perStudentRateDollars(apps, 1)}</td>
+                  <td>${perStudentRateDollars(apps, LARGE_SCHOOL_STUDENTS)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <ul>
+            <li>The smallest yearly order is ${MINIMUM_YEARLY_ORDER_DOLLARS}.</li>
+            <li>With one app, a school under {largeSchool} students never pays more than ${oneAppCap} a year for it.</li>
+            <li>After-hours monitoring is optional and adds ${MONITORING_24_7_PER_STUDENT} per student.</li>
+          </ul>
+          <p>
+            Want a quote for your school? Email{' '}
+            <a href="mailto:hello@school-pilot.net?subject=SchoolPilot%20pricing">hello@school-pilot.net</a>.
+          </p>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 export default function SchoolpilotLanding() {
   const { user } = useAuth();
   const { roleBasedDefaultPath } = useLicenses();
@@ -131,8 +193,9 @@ export default function SchoolpilotLanding() {
       <header className="sd-sky">
         <div className="sd-wrap sd-head">
           <Brand />
-          <nav aria-label="Products">
+          <nav aria-label="Main">
             {PRODUCTS.map(({ id, name }) => <a key={id} href={`/products/${id}`}>{name}</a>)}
+            <a href="#pricing">Pricing</a>
             {SHOW_MARKETING && <a href="/get-started">Get Started</a>}
           </nav>
           <a className="sd-solid" href={user ? dashboardPath : '/login'}>
@@ -168,6 +231,7 @@ export default function SchoolpilotLanding() {
             </a>
           ))}
         </section>
+        <Pricing />
         {SHOW_MARKETING && (
           <section className="sd-campaign">
             <h2>Three tools. One dashboard. Better together, but great on their own.</h2>

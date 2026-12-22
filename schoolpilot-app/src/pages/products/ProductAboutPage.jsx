@@ -156,6 +156,7 @@ export default function ProductAboutPage({ product }) {
           {products.map(item => <a key={item.id} href={`/products/${item.id}`}>{item.name}</a>)}
         </nav>
         <div>
+          <a href="/#pricing">Pricing</a>
           <a href="/privacy">Privacy</a>
           <a href="/terms">Terms</a>
           <a href="mailto:hello@school-pilot.net">Contact</a>

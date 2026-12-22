@@ -164,6 +164,17 @@ const cases = [
         await products.getByRole('link').evaluateAll(links => links.map(link => link.pathname)),
         ['/products/classpilot', '/products/passpilot', '/products/gopilot']
       );
+      const pricing = page.getByRole('region', { name: 'Pricing', exact: true });
+      assert.deepEqual(
+        await pricing.locator('tbody tr').evaluateAll(rows => rows.map(row => [...row.cells].map(cell => cell.textContent))),
+        [['Any one app', '$4', '$3'], ['Any two apps', '$5', '$5'], ['All three apps', '$6', '$6']]
+      );
+      await pricing.getByText('The smallest yearly order is $99.', { exact: true }).waitFor();
+      await page.locator('header').getByRole('link', { name: 'Pricing', exact: true }).click();
+      await page.waitForFunction(() => {
+        const box = document.getElementById('pricing').getBoundingClientRect();
+        return box.top >= -1 && box.top < window.innerHeight / 2;
+      });
       await page.emulateMedia({ reducedMotion: 'reduce' });
       const play = page.getByRole('button', { name: 'Play airplanes' });
       await play.click();
