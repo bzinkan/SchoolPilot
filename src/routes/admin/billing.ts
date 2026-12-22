@@ -8,6 +8,8 @@ import {
 } from "../../services/storage.js";
 import { logAudit } from "../../services/audit.js";
 import { calculateInvoice, PRODUCT_PRICING, type ProductKey } from "../../config/pricing.js";
+import { issueAnnualInvoice, issueOnboardingRenewal, receiveOnboardingPayment } from "../../services/onboardingBilling.js";
+import { OnboardingError } from "../../services/onboardingPolicy.js";
 
 const router = Router();
 
@@ -30,7 +32,7 @@ async function getStripe() {
   return new Stripe(stripeKey);
 }
 
-// POST /api/stripe/webhook - Stripe webhook handler
+// POST /api/admin/billing/stripe/webhook - Stripe webhook handler
 router.post(
   "/stripe/webhook",
   async (req, res, next) => {
@@ -53,7 +55,7 @@ router.post(
       try {
         event = stripe.webhooks.constructEvent(rawBody, sig, webhookSecret);
       } catch (err: any) {
-      console.error("[Stripe] Webhook signature verification failed");
+        console.error("[Stripe] Webhook signature verification failed");
         return res.status(400).json({ error: "Webhook signature invalid" });
       }
 
@@ -92,8 +94,9 @@ router.post(
         }
 
         case "invoice.paid": {
-          const invoice = event.data.object as any;
+          const invoice = event.data.object;
           const schoolId = invoice.metadata?.schoolId;
+          if (schoolId && await receiveOnboardingPayment(schoolId, invoice)) break;
           const studentCount = parseInt(invoice.metadata?.studentCount || "0", 10);
           const amountPaid = invoice.amount_paid || 0;
           const products = (invoice.metadata?.products || "").split(",").filter(Boolean);
@@ -113,7 +116,7 @@ router.post(
               planTier,
               now,
               studentCount: studentCount || undefined,
-              stripeSubscriptionId: String(invoice.subscription || invoice.id),
+              stripeSubscriptionId: String(("subscription" in invoice && invoice.subscription) || invoice.id),
               products,
             });
 
@@ -137,7 +140,7 @@ router.post(
           const invoice = event.data.object as any;
           const schoolId = invoice.metadata?.schoolId;
 
-          if (schoolId) {
+          if (schoolId && !invoice.metadata?.onboardingId) {
             await updateSchool(schoolId, { planStatus: "past_due" }, "system");
 
             await logAudit({
@@ -180,6 +183,7 @@ router.post(
 
       return res.json({ received: true });
     } catch (err) {
+      if (err instanceof OnboardingError) return res.status(err.status).json({ error: err.message });
       next(err);
     }
   }
@@ -240,18 +244,6 @@ router.post(
         return res.status(400).json({ error: "billingEmail required (none on school record)" });
       }
 
-      // Create or reuse Stripe customer
-      let customerId = school.stripeCustomerId;
-      if (!customerId) {
-        const customer = await stripe.customers.create({
-          email,
-          name: school.name,
-          metadata: { schoolId: school.id },
-        });
-        customerId = customer.id;
-        await updateSchool(school.id, { stripeCustomerId: customerId, billingEmail: email });
-      }
-
       const customMailpilotAddonCents = Math.max(0, Math.round(Number(mailpilotAddonCents || 0)));
       if (customMailpilotAddonCents > 0 && !school.classpilotEmailMonitoring && !school.mailpilotEntitled) {
         return res.status(400).json({ error: "MailPilot add-on can only be invoiced after MailPilot is enabled for the school" });
@@ -264,84 +256,25 @@ router.post(
         mailpilotAddonDescription,
       });
 
-      // Create invoice
-      const productLabels = invoiceProducts.map((p) => PRODUCT_PRICING[p].label).join(", ");
-      const invoice = await stripe.invoices.create({
-        customer: customerId,
-        collection_method: "send_invoice",
-        days_until_due: daysUntilDue,
-        metadata: {
-          schoolId: school.id,
-          studentCount: String(studentCount),
-          products: invoiceProducts.join(","),
-        },
-        custom_fields: [
-          { name: "School", value: school.name.slice(0, 30) },
-          { name: "Products", value: productLabels.slice(0, 30) },
-        ],
-      });
-
-      // Add line items per product (linked to Stripe catalog products)
-      for (const item of pricing.lineItems) {
-        const productConfig = PRODUCT_PRICING[item.product as ProductKey];
-
-        if (item.baseCents > 0) {
-          await stripe.invoiceItems.create({
-            customer: customerId,
-            invoice: invoice.id,
-            price_data: {
-              product: productConfig.stripeProductId,
-              currency: "usd",
-              unit_amount: item.baseCents,
-            },
-            quantity: 1,
-            description: `${item.label} — Annual Base Fee`,
+      let customerId = school.stripeCustomerId;
+      let invoice = await issueOnboardingRenewal(stripe, school.id, email, invoiceProducts,
+        studentCount, pricing, daysUntilDue, customerId);
+      if (invoice === undefined) {
+        // Existing schools keep their Super Admin invoice flow.
+        if (!customerId) {
+          const customer = await stripe.customers.create({
+            email, name: school.name, metadata: { schoolId: school.id },
           });
+          customerId = customer.id;
+          await updateSchool(school.id, { stripeCustomerId: customerId, billingEmail: email });
         }
-
-        if (item.perStudentTotalCents > 0) {
-          await stripe.invoiceItems.create({
-            customer: customerId,
-            invoice: invoice.id,
-            price_data: {
-              product: productConfig.stripeProductId,
-              currency: "usd",
-              unit_amount: item.perStudentCents,
-            },
-            quantity: studentCount,
-            description: `${item.label} — Per-Student License ($${item.perStudentDollars.toFixed(2)}/student)`,
-          });
-        }
-      }
-
-      for (const addon of pricing.addonItems) {
-        await stripe.invoiceItems.create({
-          customer: customerId,
-          invoice: invoice.id,
-          price_data: {
-            product: PRODUCT_PRICING.CLASSPILOT.stripeProductId,
-            currency: "usd",
-            unit_amount: addon.unitAmountCents,
+        invoice = await issueAnnualInvoice(stripe, {
+          schoolName: school.name, customerId, pricing, daysUntilDue,
+          metadata: {
+            schoolId: school.id, studentCount: String(studentCount), products: invoiceProducts.join(","),
           },
-          quantity: addon.quantity,
-          description: addon.description,
         });
       }
-
-      // Stripe takes a credit only as a plain amount, not as a unit price.
-      for (const adjustment of pricing.adjustmentItems) {
-        await stripe.invoiceItems.create({
-          customer: customerId,
-          invoice: invoice.id,
-          currency: "usd",
-          amount: adjustment.totalCents,
-          description: adjustment.description,
-        });
-      }
-
-      // Finalize and send
-      const finalizedInvoice = await stripe.invoices.finalizeInvoice(invoice.id);
-      await stripe.invoices.sendInvoice(invoice.id);
 
       await logAudit({
         schoolId: school.id,
@@ -363,11 +296,12 @@ router.post(
       return res.json({
         success: true,
         invoiceId: invoice.id,
-        invoiceUrl: finalizedInvoice.hosted_invoice_url || "",
+        invoiceUrl: invoice.hosted_invoice_url || "",
         customerId,
         pricing,
       });
     } catch (err) {
+      if (err instanceof OnboardingError) return res.status(err.status).json({ error: err.message });
       next(err);
     }
   }

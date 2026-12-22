@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { onboardingManagedSchool } from "../../services/schoolOnboarding.js";
 import crypto from "crypto";
 import { z } from "zod";
 import { authenticate } from "../../middleware/authenticate.js";
@@ -745,6 +746,9 @@ router.post("/schools/:id/products", ...auth, async (req, res, next) => {
       return res.status(400).json({ error: "product must be CLASSPILOT, PASSPILOT, or GOPILOT" });
     }
 
+    if (await onboardingManagedSchool(schoolId)) {
+      return res.status(409).json({ error: "Use the approved onboarding order to activate products for this school." });
+    }
     const existing = await getProductLicenses(schoolId);
     if (existing.some((l) => l.product === product && l.status === "active")) {
       return res.status(409).json({ error: `${product} is already active for this school` });

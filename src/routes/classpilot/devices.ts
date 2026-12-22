@@ -1977,6 +1977,9 @@ import { isWithinTrackingWindow } from "../../services/schoolHours.js";
 // School Status Endpoints
 // ============================================================================
 
+import { onboardingDevices } from "../../services/onboardingSetupDevice.js";
+router.use(onboardingDevices(hasCurrentClassPilotLicense));
+
 // POST /api/classpilot/school/status - Check school status from email domain or token
 //
 // Information disclosure note: when called WITHOUT a valid studentToken, this endpoint
@@ -3354,6 +3357,7 @@ router.post("/extension/register", extensionRegisterLimiter, async (req, res, ne
     const regSettings = await getSettingsForSchool(resolvedSchoolId);
     const keyCheck = validateEnrollmentKeyForSettings(regSettings, enrollmentKey, {
       requireConfiguredKey: !!studentEmail,
+      allowAssignedProfile: !!studentEmail,
     });
     if (!keyCheck.ok) {
       return res.status(keyCheck.status).json({ error: keyCheck.error });
@@ -6567,6 +6571,8 @@ router.post("/remote/remove-flight-path", ...deviceAdminAuth, retiredDirectDevic
 // Device enrollment secret (admin) — see docs/SECURITY-device-enrollment-secret-spec.md
 // ============================================================================
 
+import { enrollmentPolicyKeys, rotateEnrollmentSecret } from "../../services/classpilotEnrollmentPolicy.js";
+
 const enrollAdminAuth = [
   authenticate,
   requireSchoolContext,
@@ -6578,10 +6584,11 @@ const enrollAdminAuth = [
 // GET /api/classpilot/enrollment-key — current key + enforcement + auto-enroll state
 router.get("/enrollment-key", ...enrollAdminAuth, async (_req, res, next) => {
   try {
+    setClassPilotNoStore(res);
     const school = await getSchoolById(res.locals.schoolId!);
     const s = await getSettingsForSchool(res.locals.schoolId!);
     return res.json({
-      key: s?.enrollmentKey ?? null,
+      ...enrollmentPolicyKeys(res.locals.schoolId!, s?.enrollmentKey),
       required: !!s?.enrollmentKeyRequired,
       autoEnrollStudents: !!s?.autoEnrollStudents,
       schoolId: school?.id ?? res.locals.schoolId!,
@@ -6614,12 +6621,15 @@ router.patch("/auto-enroll", ...enrollAdminAuth, async (req, res, next) => {
 // POST /api/classpilot/enrollment-key/rotate — generate a new key
 router.post("/enrollment-key/rotate", ...enrollAdminAuth, async (_req, res, next) => {
   try {
-    const key = crypto.randomBytes(24).toString("base64url");
+    setClassPilotNoStore(res);
+    const schoolId = res.locals.schoolId!;
+    const current = await getSettingsForSchool(schoolId);
+    const key = rotateEnrollmentSecret(schoolId, current?.enrollmentKey);
     const updated = await updateEnrollmentSettings(res.locals.schoolId!, { enrollmentKey: key });
     if (!updated) {
       return res.status(409).json({ error: "Configure school settings before enabling enrollment keys" });
     }
-    return res.json({ key });
+    return res.json(enrollmentPolicyKeys(schoolId, key));
   } catch (err) {
     next(err);
   }

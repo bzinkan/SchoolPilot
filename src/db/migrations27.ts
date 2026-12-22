@@ -30,6 +30,7 @@ import {
   ensureClasspilotStudentSessionRecoveryIndexesOnline,
 } from "./classpilotStudentSessionRecoveryIndexes.js";
 import { staffIdentityIntegrityMigration } from "./staffIdentityIntegrityMigration.js";
+import { onboardingMigration } from "./onboardingMigration.js";
 import { microsoftSignInMigration } from "./microsoftSignInMigration.js";
 import { sharedTeachingResourcesMigration } from "./sharedTeachingResourcesMigration.js";
 import { flightPathResourcesMigration } from "./flightPathResourcesMigration.js";
@@ -579,6 +580,7 @@ export const schoolPilot27Migrations: readonly SchoolPilotMigration[] = [
   heartbeatPrefixIndexRetirementMigration,
   googleStudentClassroomAccessMigration,
   classpilotAppsMigration,
+  onboardingMigration,
 ];
 
 export const STAFF_IDENTITY_CONTRACT_MIGRATION_IDS = [

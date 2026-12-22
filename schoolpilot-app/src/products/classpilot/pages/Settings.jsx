@@ -161,7 +161,26 @@ function buildManagedPolicy(settings) {
   if (settings.schoolSlug) policy.schoolSlug = { Value: settings.schoolSlug };
   else policy.schoolId = { Value: settings.schoolId };
   policy.enrollmentKey = { Value: settings.key || '' };
+  if (settings.managed) policy.fastAuthGateEnabled = { Value: true };
   return JSON.stringify(policy, null, 2);
+}
+
+function EnrollmentPolicy({ data, name, value, copy }) {
+  if (!value) return null;
+  const prefix = name ? name.toLowerCase() + '-' : '';
+  const policy = buildManagedPolicy(name ? { schoolId: data.schoolId, key: value, managed: true } : data);
+  return <div className="space-y-2">
+    <Label htmlFor={prefix + 'enrollment-key'}>{name ? name + ' setup key' : 'Setup key'}</Label>
+    <div className="flex gap-2">
+      <Input id={prefix + 'enrollment-key'} value={value} readOnly />
+      <Button variant="outline" aria-label={name ? 'Copy ' + name + ' setup key' : 'Copy setup key'} onClick={() => copy(value)}>
+        <Copy className="h-4 w-4" />
+      </Button>
+    </div>
+    <Label htmlFor={prefix + 'managed-policy'}>{name || 'Google Admin'} managed policy</Label>
+    <textarea id={prefix + 'managed-policy'} className="min-h-44 w-full rounded-md border bg-muted p-3 font-mono text-xs" readOnly value={policy} />
+    <Button variant="outline" onClick={() => copy(policy)}>{name ? 'Copy ' + name + ' managed policy' : 'Copy managed policy'}</Button>
+  </div>;
 }
 
 function EnrollmentKey({ schoolId, viewerId }) {
@@ -180,7 +199,11 @@ function EnrollmentKey({ schoolId, viewerId }) {
     if (pending.current) return; pending.current = true; setBusy(true); setError('');
     try { const data = await apiRequest('POST', '/classpilot/enrollment-key/rotate', undefined, { headers: { 'X-School-Id': schoolId } });
       if (!alive.current) return;
-      queryClient.setQueryData(queryKey, current => ({ ...current, key: data.key })); setConfirm(false); setNotice('Setup key saved. Update the managed policy in Google Admin.');
+      queryClient.setQueryData(queryKey, current => ({
+        ...current, key: data.key, assignedKey: data.assignedKey, sharedKey: data.sharedKey,
+      }));
+      setConfirm(false);
+      setNotice('Setup key saved. Update each managed policy in Google Admin.');
     } catch (failure) { if (alive.current) { if (settingsAccessDenied(failure)) accessLost?.(); else setError(settingsError(failure)); } }
     finally { pending.current = false; if (alive.current) setBusy(false); }
   };
@@ -188,7 +211,11 @@ function EnrollmentKey({ schoolId, viewerId }) {
   return <SettingsCard title="Chromebook setup key" description="Use the school setup key and managed policy when deploying ClassPilot through Google Admin.">
     {query.isPending ? <p>Loading setup key…</p> : !query.data ? <p role="alert">Could not load the setup key. <Button variant="link" onClick={() => query.refetch()}>Try again</Button></p> : <>
       {query.error && <p role="alert">Could not refresh the setup key. <Button variant="link" onClick={() => query.refetch()}>Retry refresh</Button></p>}
-      {query.data.key && <><Label htmlFor="enrollment-key">Setup key</Label><div className="flex gap-2"><Input id="enrollment-key" value={query.data.key} readOnly /><Button variant="outline" aria-label="Copy setup key" onClick={() => copy(query.data.key)}><Copy className="h-4 w-4" /></Button></div><Label htmlFor="managed-policy">Google Admin managed policy</Label><textarea id="managed-policy" className="min-h-44 w-full rounded-md border bg-muted p-3 font-mono text-xs" readOnly value={buildManagedPolicy(query.data)} /><Button variant="outline" onClick={() => copy(buildManagedPolicy(query.data))}>Copy managed policy</Button></>}
+      {query.data.assignedKey || query.data.sharedKey ? <>
+        <p className="text-sm text-muted-foreground">Apply each policy only to its matching device group in Google Admin.</p>
+        <EnrollmentPolicy data={query.data} name="Assigned" value={query.data.assignedKey} copy={copy} />
+        <EnrollmentPolicy data={query.data} name="Shared" value={query.data.sharedKey} copy={copy} />
+      </> : <EnrollmentPolicy data={query.data} value={query.data.key} copy={copy} />}
       <div><Button variant="outline" disabled={busy} onClick={() => setConfirm(true)}><KeyRound className="mr-2 h-4 w-4" />{query.data.key ? 'Rotate setup key' : 'Generate setup key'}</Button></div>
     </>}
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}{notice && <p role="status" className="text-sm text-muted-foreground">{notice}</p>}
