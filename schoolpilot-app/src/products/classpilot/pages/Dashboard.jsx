@@ -54,6 +54,7 @@ import { useStudentClassroomAccessPreview } from '../hooks/useStudentClassroomAc
 import { classroomFocusPayload, classroomFlightPathPayload, flightPathIncludesClassroom, isClassroomFocusUrl, supportsClassroomFocus } from '../lib/classroomFocus';
 import { privateChatLifecycleError, privateChatLifecycleToken, samePrivateChatLifecycle } from '../lib/privateChatLifecycle';
 import ClassroomActions from '../components/ClassroomActions';
+import ScreenShareButton from '../components/ScreenShareButton';
 import AppPicker from '../components/AppPicker';
 import AutomaticFlightPathStatus from '../components/AutomaticFlightPathStatus';
 import { useAutomaticFlightPathSession } from '../hooks/useAutomaticFlightPathSession';
@@ -7507,6 +7508,16 @@ ${claimedScreenshotTileRequests.map(request => request.queryKey[1]).join(',')}`;
               assertCurrent={() => { if (commandControlScopeRef.current !== commandControlScopeKey) throw new DOMException('Classroom assignment changed', 'AbortError'); }}
               postCommand={(type, payload, studentIds) => postActiveCommand(type, payload, { studentIds })}
               readCommand={commandDelivery.readStatus}
+            />}
+            {dashboardCapabilities.allows('open-tab') && studentView === 'class' && effectiveAuthority?.teachingSessionId && <ScreenShareButton
+              key={`share-${commandControlScopeKey}`}
+              schoolId={activeSchoolId} viewerId={currentUser?.id} className={activeClassName}
+              teachingSessionId={effectiveAuthority.teachingSessionId}
+              students={recipientStudents()}
+              captureRecipients={() => captureRecipientSnapshot('open-tab')}
+              availableRecipientIds={() => commandableRecipientIds('open-tab')}
+              disabled={subgroupCommandsDisabled || nonRestrictionSelectionActive}
+              assertCurrent={() => { if (commandControlScopeRef.current !== commandControlScopeKey) throw new Error('The class changed. Close this and try again.'); }}
             />}
             {dashboardCapabilities.allows('lock-screen') && <Button size="sm" variant="outline" onClick={handleLockScreen} disabled={subgroupCommandsDisabled || signOutOnlySelectionActive || !exactSelectedTargetsResolved || lockScreenMutation.isPending || unlockScreenMutation.isPending} title={exactSelectedTargetsResolved ? 'Focus selected students on their current website or a specific destination' : 'Select one or more students first'} data-testid="button-lock-screen" className="text-amber-600 dark:text-amber-400"><Lock className="h-4 w-4 mr-2" />Set Focus</Button>}
             {dashboardCapabilities.allows('unlock-screen') && <Button size="sm" variant="outline" onClick={handleUnlockScreen} disabled={subgroupCommandsDisabled || signOutOnlySelectionActive || !selectedTargetsSupportScreenOnlyUnlock || lockScreenMutation.isPending || unlockScreenMutation.isPending} title={!exactSelectedUnlockTargetsResolved ? 'Select one or more students first' : selectedTargetsSupportScreenOnlyUnlock ? 'Stop Focus while preserving Flight Paths and other restrictions' : 'ClassPilot extension update required for every selected student'} data-testid="button-unlock-screen" className="text-amber-600 dark:text-amber-400"><Unlock className="h-4 w-4 mr-2" />Stop Focus</Button>}

@@ -90,6 +90,7 @@ export function skipsWebSession(
     (devicePath && !staffScreenshotRead) ||
     path.startsWith("/extension/") ||
     path.startsWith("/student/") ||
+    (method === "POST" && path.startsWith("/screen-share/watch/")) ||
     classpilotKioskLaunchTicketRequest ||
     studentPollResponse ||
     publicKioskRequest ||

@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { WsRedisTarget } from "./ws-redis.js";
+import { openTabAddressMatches } from "../services/classpilotScreenShareLink.js";
 
 /** Receiving-side coalescing only. Original one-shot frames are never rebuilt. */
 export type PlainOpenTabRelayTarget = Extract<WsRedisTarget, { kind: "student-binding" }>;
@@ -72,7 +73,7 @@ function matchesAuthority(row: PlainOpenTabRelayRow, authority: PlainOpenTabRela
   return command.schoolId === row.schoolId && command.id === row.frame.commandId
     && command.id === original.commandId && command.commandType === "open-tab"
     && object(command.commandPayload) && exact(command.commandPayload, ["url"])
-    && command.commandPayload.url === data.url
+    && openTabAddressMatches(command.commandPayload.url, data.url)
     && claimed.teachingSessionId === command.teachingSessionId
     && claimed.supervisionContextId === command.supervisionContextId
     && original.teachingSessionId === command.teachingSessionId

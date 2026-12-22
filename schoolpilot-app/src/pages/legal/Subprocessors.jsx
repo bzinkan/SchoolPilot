@@ -37,6 +37,12 @@ export default function Subprocessors() {
                     <td className="px-4 py-3 text-slate-700">Customer records, files, cached previews and operational data for enabled features</td>
                     <td className="px-4 py-3 text-slate-700">Primary database and file storage: United States (us-east-1). CloudFront uses global edge locations.</td>
                   </tr>
+                  <tr>
+                    <td className="px-4 py-3 text-slate-700"><strong>Cloudflare, Inc.</strong> (Realtime; only when Share my screen is turned on for a school)</td>
+                    <td className="px-4 py-3 text-slate-700">Carries a teacher's shared screen live to the students the teacher chose</td>
+                    <td className="px-4 py-3 text-slate-700">The live picture of what the teacher shares, and the network (IP) addresses of the teacher's and students' devices. Schoolpilot sends no names, emails, student identifiers or class lists with it, and does not record it</td>
+                    <td className="px-4 py-3 text-slate-700">Cloudflare's global network, normally a location near the school</td>
+                  </tr>
                 </tbody>
               </table>
             </div>

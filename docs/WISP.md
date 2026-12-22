@@ -51,6 +51,7 @@ Company policy requires annual review and data processing agreements for third-p
 | Vendor | Purpose | Data Processed |
 |--------|---------|----------------|
 | **AWS (us-east-1)** | Hosting, database, storage | All customer data (SOC 2, ISO 27001, FERPA-aligned) |
+| **Cloudflare (Realtime)** | Live delivery of a teacher's shared screen, only when Share my screen is turned on for a school | The live picture the teacher shares and device network addresses; no student names, emails, or identifiers are sent, and Schoolpilot records nothing |
 | **SendGrid** | Transactional email | Recipient addresses and configured message content, which can include student identity, activity/safety summaries, page title/domain, or MailPilot sender/subject/snippet fields |
 | **Stripe** | Payment processing | School billing info (PCI-DSS Level 1) |
 | **Google Gemini API** | Browser model classification paused pending legal approval | Before the hold, certain ClassPilot page addresses and titles could be submitted. URLs and titles can contain personal information. |

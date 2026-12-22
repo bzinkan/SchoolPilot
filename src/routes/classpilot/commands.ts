@@ -86,7 +86,7 @@ function normalizeTargetScope(value: unknown): ClassroomTargetScope | null {
   return null;
 }
 
-async function resolveTargets(req: Request, res: Response, body: any): Promise<ResolvedClasspilotCommandTarget[]> {
+export async function resolveTargets(req: Request, res: Response, body: any): Promise<ResolvedClasspilotCommandTarget[]> {
   const schoolId = res.locals.schoolId as string;
   const userId = req.authUser!.id;
   if (body.supervisionContextId) {

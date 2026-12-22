@@ -334,7 +334,7 @@ if ($ContainmentInterruptionFixture) {
 }
 
 try {
-    # --- Configuration: only the nine managed names, exact values only ---
+    # --- Configuration: only the twelve managed names, exact values only ---
     Reset-ProductMock
     Assert-Condition ((ConvertTo-ProductChanges (New-TestConfig @{ PASSPILOT_RULES_MODE = 'on' }))['PASSPILOT_RULES_MODE'] -ceq 'on') 'An exact managed value must parse.'
     Assert-Condition ((ConvertTo-ProductChanges (New-TestConfig @{ CLASSPILOT_DASHBOARD_THEMES_ENABLED = 'true' }))['CLASSPILOT_DASHBOARD_THEMES_ENABLED'] -ceq 'true') 'Dashboard themes must parse the exact true value.'
@@ -796,6 +796,38 @@ try {
     }
     Invoke-TestRollback $everySchool
     Assert-Condition ((Get-ServingState 'Api')['CLASSPILOT_SHARED_TEACHING_RESOURCES_SCHOOL_IDS'] -ceq $script:SchoolA) 'Rollback from every school may narrow back to the prior list.'
+
+    # --- Share my screen: named schools only, and never without its credentials ---
+    foreach ($value in @('on', 'off', $null)) {
+        Assert-Condition ((ConvertTo-ProductChanges (New-TestConfig @{ CLASSPILOT_SCREEN_SHARE_MODE = $value })).Contains('CLASSPILOT_SCREEN_SHARE_MODE')) "Share my screen must accept '$value'."
+    }
+    foreach ($value in @('ON', 'true', '1', '', 'pilot')) {
+        Assert-ThrowsMatch { ConvertTo-ProductChanges (New-TestConfig @{ CLASSPILOT_SCREEN_SHARE_MODE = $value }) } 'exact documented values' "Share my screen must refuse '$value'."
+    }
+    foreach ($value in @('*', 'all', $script:SchoolA.ToUpperInvariant(), "$($script:SchoolA),")) {
+        Assert-ThrowsMatch { ConvertTo-ProductChanges (New-TestConfig @{ CLASSPILOT_SCREEN_SHARE_SCHOOL_IDS = $value }) } 'exact documented values' "Screen-share school list '$value' must be refused."
+    }
+    $shareOn = New-TestConfig @{ CLASSPILOT_SCREEN_SHARE_MODE = 'on'; CLASSPILOT_SCREEN_SHARE_SCHOOL_IDS = $script:SchoolA }
+    $shareSecret = [pscustomobject]@{ name = 'CLOUDFLARE_REALTIME_CREDENTIALS'; valueFrom = 'arn:aws:ssm:us-east-1:135775632425:parameter/schoolpilot/production/CLOUDFLARE_REALTIME_CREDENTIALS' }
+    Reset-ProductMock
+    Assert-ThrowsMatch { New-TestProductPlan $shareOn } 'enable-screen-share-video' 'Share my screen must not turn on without its credentials.'
+    (Get-TestTask 'api').taskDefinition.containerDefinitions[0].secrets += $shareSecret
+    Assert-ThrowsMatch { New-TestProductPlan $shareOn } 'enable-screen-share-video' 'Both services must carry the credentials reference.'
+    (Get-TestTask 'worker').taskDefinition.containerDefinitions[0].secrets += $shareSecret
+    Assert-ThrowsMatch { New-TestProductPlan (New-TestConfig @{ CLASSPILOT_SCREEN_SHARE_MODE = 'on' }) } 'to name each school' 'Share my screen never turns on for every school at once.'
+    $sharePlan = New-TestProductPlan $shareOn
+    Assert-Condition (@($sharePlan.plan.activations) -ceq 'screenShare' -and @($sharePlan.plan.activations).Count -eq 1) 'Turning Share my screen on for a school is its own activation.'
+    [void](Invoke-ProductApply $sharePlan.plan $sharePlan.sha256 $script:TestDirectory)
+    foreach ($role in @('Api', 'Worker')) {
+        Assert-Condition ((Get-ServingState $role)['CLASSPILOT_SCREEN_SHARE_SCHOOL_IDS'] -ceq $script:SchoolA) 'The screen-share school list must reach both services.'
+        $response = $script:Mock.Tasks[$script:Mock.Services.$role.taskDefinition]
+        Assert-Condition (@($response.taskDefinition.containerDefinitions[0].secrets | Where-Object name -CEQ $shareSecret.name).Count -eq 1) 'The credentials reference must survive the clone.'
+    }
+    Assert-ThrowsMatch { New-TestProductPlan (New-TestConfig @{ CLASSPILOT_SCREEN_SHARE_SCHOOL_IDS = '' }) } 'to name each school' 'Emptying the list while the switch is on must be refused.'
+    $wider = New-TestProductPlan (New-TestConfig @{ CLASSPILOT_SCREEN_SHARE_SCHOOL_IDS = "$($script:SchoolA),$($script:SchoolB)" })
+    Assert-Condition ('screenShare' -cin @($wider.plan.activations)) 'Adding a school is an activation.'
+    Invoke-TestRollback $sharePlan
+    Assert-Condition ($null -eq (Get-ServingState 'Api')['CLASSPILOT_SCREEN_SHARE_MODE'] -and $null -eq (Get-ServingState 'Worker')['CLASSPILOT_SCREEN_SHARE_SCHOOL_IDS']) 'Rollback must turn Share my screen off on both services.'
 
     # --- Drift, stale plans, tool SHA and task sizes ---
     Reset-ProductMock; Add-BothTables $script:RulesTables
