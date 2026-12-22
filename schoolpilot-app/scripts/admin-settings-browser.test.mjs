@@ -17,11 +17,11 @@ function Harness(){const[schoolId,setSchool]=useState('school-a'),[actor,setActo
 createRoot(document.getElementById('root')).render(h(QueryClientProvider,{client:queryClient},h(BrowserRouter,null,h(ThemeProvider,null,h(Harness)))));`;
 before(async () => {
   await mkdir(artifacts, { recursive: true });
-  vite = await createServer({ root, logLevel: 'error', cacheDir: `node_modules/.vite-admin-settings-${process.pid}`, server: { host: '127.0.0.1', port: 0 }, plugins: [{ name: 'settings-fixture', enforce: 'pre',
+  vite = await createServer({ root, logLevel: 'error', cacheDir: process.env.SCHOOLPILOT_VITE_CACHE_DIR || `node_modules/.vite-admin-settings-${process.pid}`, server: { host: '127.0.0.1', port: 0 }, plugins: [{ name: 'settings-fixture', enforce: 'pre',
     transform(_code, id) { if (id.replaceAll('\\', '/').endsWith('/src/contexts/AuthContext.jsx')) return { code: authModule, map: null }; },
     configureServer(server) { server.middlewares.use(async (req, res, next) => { if (!req.url?.startsWith('/__settings')) return next(); res.setHeader('content-type', 'text/html'); res.end(await server.transformIndexHtml(req.url, `<html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="root"></div><script type="module">${entry}</script></body></html>`)); }); },
   }] });
-  await vite.listen(); base = `http://127.0.0.1:${vite.httpServer.address().port}`; browser = await chromium.launch({ headless: true });
+  await vite.listen(); base = `http://127.0.0.1:${vite.httpServer.address().port}`; browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH });
 });
 after(async () => { await browser?.close(); await vite?.close(); });
 async function fixture(t, route = '/classpilot/settings?section=browsing') {
@@ -131,6 +131,32 @@ test('server access denial removes drafts and protected snapshots instead of off
   assert.equal(await page.getByTestId('school-settings-workspace').count(), 0);
   assert.equal(await page.evaluate(() => window.queryClient.getQueryData(['/api/classpilot/admin/settings', 'school-a', 'viewer-a']) === undefined), true);
   assert.equal(state.writes.length, 0); assert.deepEqual(state.errors, []);
+});
+
+test('mixed schools rotate distinct assigned and shared policies using the school ID', { timeout: 60000 }, async t => {
+  const { page, state } = await fixture(t);
+  await page.route('**/api/classpilot/enrollment-key**', route => {
+    const suffix = route.request().method() === 'POST' ? 'new' : 'old';
+    return route.fulfill({ json: {
+      key: 'root-' + suffix, assignedKey: 'assigned-' + suffix, sharedKey: 'shared-' + suffix,
+      schoolId: 'school-a', schoolSlug: 'cedar-grove',
+    } });
+  });
+  await page.evaluate(() => window.queryClient.invalidateQueries({ queryKey: ['/api/classpilot/enrollment-key'] }));
+  await section(page, 'Sign-in & devices');
+  const policy = async name => JSON.parse(await page.getByLabel(name + ' managed policy').inputValue());
+  assert.equal((await policy('Assigned')).enrollmentKey.Value, 'assigned-old');
+  assert.equal((await policy('Shared')).enrollmentKey.Value, 'shared-old');
+  await page.getByRole('button', { name: 'Rotate setup key' }).click();
+  await page.getByRole('button', { name: 'Save new setup key' }).click();
+  await page.getByText('Setup key saved.', { exact: false }).waitFor();
+  for (const name of ['Assigned', 'Shared']) {
+    const value = await policy(name);
+    assert.equal(value.enrollmentKey.Value, name.toLowerCase() + '-new');
+    assert.equal(value.schoolId.Value, 'school-a');
+    assert.equal(value.schoolSlug, undefined);
+  }
+  assert.deepEqual(state.errors, []);
 });
 
 test('switches require their own save and key rotation is explicitly confirmed', { timeout: 60000 }, async t => {

@@ -29,6 +29,7 @@ import { CLASSPILOT_NATIVE_VISIBILITY_SQL } from "./db/classpilotNativeVisibilit
 import { PASSPILOT_APPOINTMENTS_SQL } from "./db/passpilotAppointmentsMigration.js";
 import { FLIGHT_PATH_RESOURCES_EXPAND_SQL } from "./db/flightPathResourcesMigration.js";
 import { FLIGHT_PATH_CONTENT_REVISION_SQL } from "./db/flightPathContentRevisionMigration.js";
+import { ONBOARDING_EXPAND_SQL } from "./db/onboardingMigration.js";
 import { MICROSOFT_SIGN_IN_EXPAND_SQL } from "./db/microsoftSignInMigration.js";
 import { SHARED_TEACHING_RESOURCES_EXPAND_SQL } from "./db/sharedTeachingResourcesMigration.js";
 import { PASSPILOT_KIOSK_SCHEDULE_SQL } from "./db/passpilotKioskScheduleMigration.js";
@@ -447,6 +448,7 @@ export async function runStartupMigrations(): Promise<void> {
         processed_by TEXT
       )
     `);
+    await pool.query(ONBOARDING_EXPAND_SQL);
     await pool.query(`CREATE INDEX IF NOT EXISTS school_inquiries_status_idx ON school_inquiries (status)`);
     await pool.query(`CREATE INDEX IF NOT EXISTS school_inquiries_email_idx ON school_inquiries (contact_email)`);
 
@@ -5092,6 +5094,10 @@ async function startServer(): Promise<void> {
   // Start health monitoring after startup migrations complete.
   startHealthMonitor(wss);
 
+  if (process.env.SCHOOLPILOT_ONBOARDING_ENABLED === "true") {
+    void import("./services/schoolOnboarding.js").then(({ retryReadyApplications }) => retryReadyApplications())
+      .catch(() => console.warn("Onboarding recheck deferred until next refresh."));
+  }
   server.listen(PORT, () => {
     startApiPoolReadiness();
     console.log(`SchoolPilot API running on http://localhost:${PORT}`);

@@ -2,11 +2,14 @@ import { Router } from "express";
 import { authenticate } from "../../middleware/authenticate.js";
 import {
   createSchoolInquiry,
+  getSchoolInquiryById,
   getSchoolInquiries,
   updateSchoolInquiry,
   deleteSchoolInquiry,
 } from "../../services/storage.js";
 import { sendSchoolInquiryNotification, sendSchoolInquiryConfirmation } from "../../services/email.js";
+
+import { isOwner, publicApplication } from "../../services/onboardingPolicy.js";
 
 const router = Router();
 
@@ -66,13 +69,8 @@ router.post("/", async (req, res, next) => {
     const cleanEmail = String(contactEmail).trim().toLowerCase();
     const products = normalizeProducts(interestedProducts);
 
-    // Avoid duplicate open inquiries for the same contact without exposing
-    // whether a specific email already submitted the form.
-    const existing = await getSchoolInquiries({ status: "pending" });
-    const dup = existing.find((i) => i.contactEmail.toLowerCase() === cleanEmail);
-    if (dup) {
-      return res.json({ success: true, message: "Inquiry received" });
-    }
+    // Legacy inquiries are unverified. Keep each submission as a dated record
+    // without overwriting an earlier inquiry or a verified application.
 
     const inquiry = await createSchoolInquiry({
       schoolName: String(schoolName).trim(),
@@ -89,7 +87,7 @@ router.post("/", async (req, res, next) => {
       status: "pending",
     });
 
-    await sendSchoolInquiryNotification({
+    await Promise.allSettled([sendSchoolInquiryNotification({
       schoolName: inquiry.schoolName,
       contactName: inquiry.contactName,
       contactEmail: inquiry.contactEmail,
@@ -100,15 +98,13 @@ router.post("/", async (req, res, next) => {
       estimatedStudents: inquiry.estimatedStudents,
       interestedProducts: inquiry.interestedProducts,
       questions: inquiry.questions,
-    });
-
-    await sendSchoolInquiryConfirmation({
+    }), sendSchoolInquiryConfirmation({
       contactName: inquiry.contactName,
       contactEmail: inquiry.contactEmail,
       schoolName: inquiry.schoolName,
-    });
+    })]);
 
-    return res.status(201).json({ success: true, inquiry });
+    return res.status(201).json({ success: true, message: "Inquiry received" });
   } catch (err) {
     next(err);
   }
@@ -118,11 +114,15 @@ router.post("/", async (req, res, next) => {
 router.get("/", authenticate, requireSuperAdmin, async (req, res, next) => {
   try {
     const { status, product } = req.query;
+    const canReview = isOwner(req.authUser, !!req.session?.impersonating, process.env.SCHOOLPILOT_ONBOARDING_OWNER_ID);
     const inquiries = await getSchoolInquiries({
       status: status as string,
       product: product as string,
     });
-    return res.json({ inquiries });
+    res.set("Cache-Control", "no-store");
+    return res.json({ inquiries: inquiries.map(({ onboarding, ...row }) => ({
+      ...row, ...(onboarding ? { onboarding: { ...publicApplication(onboarding, canReview ? "owner" : "applicant"), canReview } } : {}),
+    })) });
   } catch (err) {
     next(err);
   }
@@ -133,6 +133,9 @@ router.patch("/:id", authenticate, requireSuperAdmin, async (req, res, next) => 
   try {
     const id = param(req, "id");
     const { status, notes, schoolId } = req.body;
+    if ((await getSchoolInquiryById(id))?.onboarding && schoolId !== undefined) {
+      return res.status(409).json({ error: "Onboarding applications are linked only through owner approval." });
+    }
 
     const data: Record<string, unknown> = {};
     if (status !== undefined) {
@@ -154,7 +157,8 @@ router.patch("/:id", authenticate, requireSuperAdmin, async (req, res, next) => 
       return res.status(404).json({ error: "School inquiry not found" });
     }
 
-    return res.json({ inquiry: updated });
+    return res.json({ inquiry: { ...updated, onboarding: updated.onboarding
+      ? publicApplication(updated.onboarding, "applicant") : undefined } });
   } catch (err) {
     next(err);
   }
@@ -163,6 +167,9 @@ router.patch("/:id", authenticate, requireSuperAdmin, async (req, res, next) => 
 // DELETE /api/admin/school-inquiries/:id - Super admin: delete inquiry
 router.delete("/:id", authenticate, requireSuperAdmin, async (req, res, next) => {
   try {
+    if ((await getSchoolInquiryById(param(req, "id")))?.onboarding) {
+      return res.status(409).json({ error: "Close the inquiry to preserve the school's purchase and approval history." });
+    }
     await deleteSchoolInquiry(param(req, "id"));
     return res.json({ ok: true });
   } catch (err) {

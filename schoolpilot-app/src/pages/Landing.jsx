@@ -4,6 +4,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { useLicenses } from '../contexts/LicenseContext';
 import schoolScene from './school-day.svg';
 import './schoolDay.css';
+import OnboardingLink from './onboarding/OnboardingLink';
 
 // During the test-school launch, keep the inquiry campaign hidden.
 // Sign-in and all three product pages stay available.
@@ -133,7 +134,7 @@ export default function SchoolpilotLanding() {
           <Brand />
           <nav aria-label="Products">
             {PRODUCTS.map(({ id, name }) => <a key={id} href={`/products/${id}`}>{name}</a>)}
-            {SHOW_MARKETING && <a href="/get-started">Get Started</a>}
+            <OnboardingLink>Pricing &amp; setup</OnboardingLink>
           </nav>
           <a className="sd-solid" href={user ? dashboardPath : '/login'}>
             {user ? 'Go to Dashboard' : 'Sign in'}

@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { onboardingManagedSchool } from "../services/schoolOnboarding.js";
 import { authenticate } from "../middleware/authenticate.js";
 import { requireSchoolContext } from "../middleware/requireSchoolContext.js";
 import { requireRole, requireSuperAdmin } from "../middleware/requireRole.js";
@@ -431,6 +432,9 @@ router.post(
         return res.status(400).json({ error: "Valid product required" });
       }
 
+      if (await onboardingManagedSchool(param(req, "schoolId"))) {
+        return res.status(409).json({ error: "Use the approved onboarding order to activate products for this school." });
+      }
       const license = await createProductLicense({
         schoolId: param(req, "schoolId"),
         product,
