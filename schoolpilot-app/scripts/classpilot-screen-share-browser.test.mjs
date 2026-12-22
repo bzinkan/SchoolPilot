@@ -10,6 +10,7 @@ import { createServer } from 'vite';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CODE = 'one-use-code', TICKET = 'their-ticket', WAIT = { timeout: 10_000 };
 let vite, browser, base;
+const lastWords = [];
 
 const entry = `
 import React,{useState}from'react';import{createRoot}from'react-dom/client';import{QueryClientProvider}from'@tanstack/react-query';
@@ -70,6 +71,7 @@ before(async () => {
   vite = await createServer({ root, logLevel: 'error', cacheDir: `node_modules/.vite-screen-share-${process.pid}`, server: { host: '127.0.0.1', port: 0 },
     plugins: [{ name: 'screen-share-harness', configureServer(server) {
       server.middlewares.use(async (req, res, next) => {
+        if (req.url?.endsWith('/stop')) { lastWords.push(req.url); res.statusCode = 200; return res.end('{}'); }
         if (!req.url?.startsWith('/__screen_share')) return next();
         res.setHeader('content-type', 'text/html');
         return res.end(await server.transformIndexHtml(req.url, `<html><body><div id="root"></div><script type="module">${entry}</script></body></html>`));
@@ -94,6 +96,7 @@ async function open(address, answer) {
     if (step === '/auth/csrf') return route.fulfill({ json: { csrfToken: 'synthetic' } });
     const reply = await answer(call, page);
     if (reply === 'drop') return route.abort('connectionreset');
+    if (reply === 'server') return route.continue();
     return route.fulfill({ status: reply?.status || 200, json: reply?.json ?? reply ?? {} });
   });
   await page.goto(`${base}${address}`);
@@ -259,6 +262,23 @@ test('signing out tells the server first, and never waits long for it', async ()
     assert.ok(waited < 4_000, `waited ${waited} ms`);
     assert.equal(await sharing(), false);
   } finally { await close(); }
+});
+
+test('a closing or reloading page still tells the server, even as it goes', async () => {
+  for (const leave of [(page) => page.close(), (page) => page.goto('about:blank')]) {
+    const { page, share, now, close } = await teacher();
+    try {
+      await share();
+      await page.getByTestId('screen-share-bar').waitFor(WAIT);
+      now.stop = 'server';
+      lastWords.length = 0;
+      page.on('dialog', (dialog) => dialog.accept());
+      await leave(page);
+      for (let tries = 0; tries < 30 && lastWords.length === 0; tries += 1) await new Promise((resolve) => { setTimeout(resolve, 100); });
+      assert.equal(lastWords.length, 1, 'the last word reached the server');
+      assert.match(lastWords[0], /\/screen-shares\/share-a\/stop$/);
+    } finally { await close(); }
+  }
 });
 
 test("a screen Chrome has already stopped is never shown as shared", async () => {
