@@ -22,6 +22,7 @@ import { CLASSPILOT_USAGE_ROLLUP_DAYS_SQL } from "./db/classpilotUsageRollupDays
 import { assertClasspilotHeartbeatScreenshotEvidence, installClasspilotHeartbeatScreenshotEvidence } from "./db/classpilotHeartbeatScreenshotEvidenceInstallation.js";
 import { CLASSPILOT_PRIVATE_CHAT_LIFECYCLE_SQL } from "./db/classpilotPrivateChatLifecycleMigration.js";
 import { CLASSPILOT_APPS_SQL } from "./db/classpilotAppsMigration.js";
+import { SCHOOL_SEAT_BILLING_SQL } from "./db/schoolSeatBillingMigration.js";
 import { CLASSPILOT_WINDOWS_BROWSER_SQL } from "./db/classpilotWindowsBrowserMigration.js";
 import { CLASSPILOT_WINDOWS_ACTIVITY_PARENTS_SQL } from "./db/classpilotWindowsActivityParentsMigration.js";
 import { CLASSPILOT_WINDOWS_HISTORY_SQL } from "./db/classpilotWindowsHistoryMigration.js";
@@ -5025,6 +5026,7 @@ export async function runStartupMigrations(): Promise<void> {
   await pool.query(CLASSPILOT_TODAY_SCHEDULE_SQL);
   await pool.query(FLIGHT_PATH_RESOURCES_EXPAND_SQL);
   await pool.query(FLIGHT_PATH_CONTENT_REVISION_SQL);
+  await pool.query(SCHOOL_SEAT_BILLING_SQL);
   const screenshotInstaller = await pool.connect();
   try {
     await screenshotInstaller.query("BEGIN");

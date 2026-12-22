@@ -38,3 +38,4 @@ export * from "./importProcessingStages.js";
 
 export * from "./classpilotWindowsHistory.js";
 export * from "./classpilotApps.js";
+export * from "./schoolSeats.js";

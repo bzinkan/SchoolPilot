@@ -9,6 +9,8 @@ const testsRoot = join(root, "tests");
 
 const RLS_SERIAL = new Set([
   "classpilot-apps-migration.test.ts",
+  "school-seat-billing-migration.test.ts",
+  "school-seat-billing.integration.test.ts",
   "school-day-status.integration.test.ts",
   "classpilot-today-schedule-rls.test.ts",
   "classpilot-today-schedule.integration.test.ts",
@@ -73,6 +75,8 @@ const DB_SERIAL = new Set([
   "onboarding-setup.integration.test.ts",
   "billing-send-invoice.integration.test.ts",
   "billing-webhook.integration.test.ts",
+  "school-seat-billing-migration.test.ts",
+  "school-seat-billing.integration.test.ts",
   "classpilot-apps-migration.test.ts",
   "classpilot-apps-routes.test.ts",
   "student-classroom-admin.integration.test.ts",

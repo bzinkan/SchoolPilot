@@ -3,6 +3,8 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { ThemeToggle } from '../../components/ThemeToggle';
 import api from '../../shared/utils/api';
 import { calculateInvoicePreview, formatCents } from '../../shared/utils/pricing';
+import { overSeatsLabel } from '../../shared/utils/seatNotice';
+import SeatInvoiceList from './SeatInvoiceList';
 
 const statusColors = {
   active: 'bg-green-100 text-green-800',
@@ -438,6 +440,11 @@ export default function SchoolDetail() {
         <div className="bg-white rounded-xl border border-slate-200 p-4 text-center">
           <p className="text-2xl font-bold text-slate-900">{studentCount}</p>
           <p className="text-sm text-slate-500">Students</p>
+          {overSeatsLabel(school.seats) && (
+            <p className="mt-1 text-xs font-medium text-amber-700">
+              {overSeatsLabel(school.seats)} ({school.seats.seatsPaid} seats paid for)
+            </p>
+          )}
         </div>
       </div>
 
@@ -549,6 +556,12 @@ export default function SchoolDetail() {
             </button>
           )}
         </div>
+      </div>
+
+      {/* Extra students */}
+      <div className="bg-white rounded-xl border border-slate-200 p-6 mb-6">
+        <h2 className="font-semibold text-slate-900 mb-4">Extra Student Invoices</h2>
+        <SeatInvoiceList schoolId={school.id} onChanged={() => { loadSchool(); loadBilling(); }} />
       </div>
 
       {/* Billing & Invoicing */}

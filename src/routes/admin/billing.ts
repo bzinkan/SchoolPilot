@@ -10,6 +10,8 @@ import { logAudit } from "../../services/audit.js";
 import { calculateInvoice, PRODUCT_PRICING, type ProductKey } from "../../config/pricing.js";
 import { issueAnnualInvoice, issueOnboardingRenewal, receiveOnboardingPayment } from "../../services/onboardingBilling.js";
 import { OnboardingError } from "../../services/onboardingPolicy.js";
+import { recordSeatInvoiceEvent, seatInvoiceReference } from "../../services/seatInvoiceStripe.js";
+import { getStripe } from "../../services/stripeClient.js";
 
 const router = Router();
 
@@ -22,14 +24,6 @@ function requireSuperAdmin(req: any, res: any, next: any) {
     return res.status(403).json({ error: "Super admin access required" });
   }
   next();
-}
-
-// Helper: lazily create a Stripe instance
-async function getStripe() {
-  const stripeKey = process.env.STRIPE_SECRET_KEY;
-  if (!stripeKey) return null;
-  const Stripe = (await import("stripe")).default;
-  return new Stripe(stripeKey);
 }
 
 // POST /api/admin/billing/stripe/webhook - Stripe webhook handler
@@ -95,6 +89,13 @@ router.post(
 
         case "invoice.paid": {
           const invoice = event.data.object;
+          // Extra-student invoices only add seats. They must never reach the
+          // yearly branch below, which extends the plan and resets the seats.
+          const extraSeats = seatInvoiceReference(invoice);
+          if (extraSeats) {
+            await recordSeatInvoiceEvent(extraSeats, "paid", { amountPaidCents: invoice.amount_paid || 0 });
+            break;
+          }
           const schoolId = invoice.metadata?.schoolId;
           if (schoolId && await receiveOnboardingPayment(schoolId, invoice)) break;
           const studentCount = parseInt(invoice.metadata?.studentCount || "0", 10);
@@ -136,8 +137,20 @@ router.post(
           break;
         }
 
+        case "invoice.voided": {
+          const extraSeats = seatInvoiceReference(event.data.object as any);
+          if (extraSeats) await recordSeatInvoiceEvent(extraSeats, "voided");
+          break;
+        }
+
         case "invoice.payment_failed": {
           const invoice = event.data.object as any;
+          // The yearly plan is paid for, so the school does not go past due.
+          const extraSeats = seatInvoiceReference(invoice);
+          if (extraSeats) {
+            await recordSeatInvoiceEvent(extraSeats, "payment_failed");
+            break;
+          }
           const schoolId = invoice.metadata?.schoolId;
 
           if (schoolId && !invoice.metadata?.onboardingId) {

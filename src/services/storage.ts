@@ -19,6 +19,7 @@ import { automaticClassroomReviewIdentity, automaticFlightPathContainsClassroom,
 } from "./classpilotAutomaticClassroomAccess.js";
 import type { HeartbeatScreenshotOwnerRow } from "./classpilotHeartbeatScreenshotEvidence.js";
 import { recordUsageCapacityCounter } from "./usageCapacityDiagnostics.js";
+import { supersedeOpenSeatInvoices } from "./schoolSeats.js";
 import { recordRuntimePerformanceCounter } from "./runtimePerformanceMetrics.js";
 import { announceSharedRecordAccessChanged } from "../realtime/sharedRecordAccess.js";
 import { finalizeClassTools } from "./classpilotToolsLifecycle.js";
@@ -1406,6 +1407,9 @@ export async function applySchoolBillingPayment(
       .where(eq(schools.id, options.schoolId))
       .returning();
     if (!savedSchool) return undefined;
+    if (options.studentCount && options.studentCount > 0) {
+      await supersedeOpenSeatInvoices(tx, options.schoolId, now);
+    }
 
     let updatedLicenseCount = 0;
     const touchedLicenses = lockedLicenses.filter((license) =>

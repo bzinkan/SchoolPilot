@@ -80,12 +80,13 @@ before(async () => {
 });
 after(async () => { await browser?.close(); await vite?.close(); });
 
-async function open({ mode = 'guard', route, role, year = 'current', classes = [], staff = [] } = {}) {
+async function open({ mode = 'guard', route, role, year = 'current', classes = [], staff = [], seatNotice = null } = {}) {
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
   const errors = [], requests = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.route('**/api/**', async request => {
     const url = new URL(request.request().url()); requests.push(url.pathname);
+    if (url.pathname === '/api/schools/school-a/seat-notice') return request.fulfill({ json: { notice: seatNotice } });
     if (url.pathname === '/api/users/staff') return request.fulfill({ json: { staff } });
     if (url.pathname.endsWith('/classpilot/admin/classes/classroom/import-preview')) {
       return request.fulfill({ json: { enabled: true, courses: [{ googleCourseId: 'course-a', name: 'Synthetic Biology', studentCount: 2, matchedTeacher: { id: 'teacher-a' } }] } });
@@ -202,9 +203,28 @@ test('Overview shortcuts and desktop/mobile themes reuse the existing scheduling
     await page.keyboard.press('Escape');
     await dialog.waitFor({ state: 'hidden' });
     assert.equal(await page.getByRole('button', { name: 'Admin menu' }).evaluate(element => element === document.activeElement), true);
-    assert.deepEqual([...requests].sort(), ['/api/classpilot/admin/scheduling', '/api/classpilot/teacher/preferences']);
+    assert.deepEqual([...requests].sort(), ['/api/classpilot/admin/scheduling', '/api/classpilot/teacher/preferences', '/api/schools/school-a/seat-notice']);
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
+});
+
+test('Admin pages tell a school that is over its paid seats, and say nothing otherwise', async () => {
+  const over = await open({ mode: 'overview', route: '/classpilot/admin', seatNotice: {
+    seatsPaid: 200, activeStudents: 212, over: 12, invoiced: 0, beingPrepared: 0, toBill: 12, nextStep: 'billed_this_month_end',
+  } });
+  try {
+    const notice = over.page.getByTestId('seat-notice');
+    await notice.waitFor();
+    assert.equal(await notice.textContent(), 'Your school has 212 active students and paid for 200 seats. Everything keeps working. The 12 extra students will be billed at the end of this month.');
+    await over.page.setViewportSize({ width: 390, height: 844 });
+    assert.equal(await over.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    assert.deepEqual(over.errors, []);
+  } finally { await over.page.close(); }
+  const within = await open({ mode: 'overview', route: '/classpilot/admin' });
+  try {
+    await within.page.getByText('Current school year', { exact: true }).waitFor();
+    assert.equal(await within.page.getByTestId('seat-notice').count(), 0);
+  } finally { await within.page.close(); }
 });
 
 test('Overview counts saved school closures separately from ClassPilot exceptions and opens the selected month', async () => {
@@ -231,7 +251,7 @@ test('Overview counts saved school closures separately from ClassPilot exception
     // A ClassPilot-only closure and Saturday makeup day leave the school total intact.
     assert.match(await calendar.innerText(), /Closed for ClassPilot/);
     assert.match(await calendar.innerText(), /ClassPilot makeup day/);
-    assert.deepEqual([...requests].sort(), ['/api/classpilot/admin/scheduling', '/api/classpilot/teacher/preferences']);
+    assert.deepEqual([...requests].sort(), ['/api/classpilot/admin/scheduling', '/api/classpilot/teacher/preferences', '/api/schools/school-a/seat-notice']);
     await calendar.getByRole('link', { name: /Open calendar/i }).click();
     await page.waitForURL(`${base}/classpilot/admin/scheduling?section=calendar&month=2027-01`);
     assert.deepEqual(errors, []);

@@ -1,9 +1,10 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Activity, ShieldCheck } from 'lucide-react';
+import { Activity, ShieldCheck, Users } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { ThemeToggle } from '../../components/ThemeToggle';
 import api from '../../shared/utils/api';
+import { overSeatsLabel } from '../../shared/utils/seatNotice';
 
 const statusColors = {
   active: 'bg-green-100 text-green-800',
@@ -183,7 +184,7 @@ export default function SchoolsList() {
           <h1 className="text-2xl font-bold text-slate-900">Schools Management</h1>
           <p className="text-sm text-slate-500 mt-1">Manage all schools and their configurations</p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center justify-end gap-2 whitespace-nowrap">
           <ThemeToggle />
           <button
             onClick={() => navigate('/super-admin/monitoring')}
@@ -214,6 +215,18 @@ export default function SchoolsList() {
           >
             <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" /></svg>
             Inquiries
+          </button>
+          <button
+            onClick={() => navigate('/super-admin/seat-invoices')}
+            className="flex items-center gap-1.5 px-3 py-2 border border-slate-300 rounded-lg text-sm font-medium text-slate-700 hover:bg-slate-50"
+          >
+            <Users className="h-4 w-4" />
+            Extra Students
+            {stats.preparedSeatInvoices > 0 && (
+              <span className="rounded-full bg-amber-400 px-1.5 text-xs font-semibold text-slate-900" title="Invoices ready to check">
+                {stats.preparedSeatInvoices}
+              </span>
+            )}
           </button>
           <button
             onClick={() => navigate('/super-admin/schools/new')}
@@ -341,7 +354,15 @@ export default function SchoolsList() {
                   </td>
                   <td className="p-4 text-sm text-slate-600">{school.adminCount ?? school.admin_count ?? 0}</td>
                   <td className="p-4 text-sm text-slate-600">{school.teacherCount ?? school.teacher_count ?? 0}</td>
-                  <td className="p-4 text-sm text-slate-600">{school.studentCount ?? school.student_count ?? 0}</td>
+                  <td className="p-4 text-sm text-slate-600">
+                    {school.studentCount ?? school.student_count ?? 0}
+                    {overSeatsLabel(school.seats) && (
+                      <span className="mt-1 block w-fit whitespace-nowrap rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800"
+                        title={`${school.seats.seatsPaid} seats paid for`}>
+                        {overSeatsLabel(school.seats)}
+                      </span>
+                    )}
+                  </td>
                   <td className="p-4 text-sm text-slate-400">
                     {new Date(school.createdAt || school.created_at).toLocaleDateString()}
                   </td>

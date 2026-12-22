@@ -1,0 +1,620 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { after, before, beforeEach, describe, it } from "node:test";
+import { and, eq } from "drizzle-orm";
+import Stripe from "stripe";
+import { createFakeStripe } from "./helpers/fakeStripe.js";
+
+// Signatures are computed locally and every Stripe call goes to an in-memory
+// stand-in: nothing in this file contacts Stripe.
+const WEBHOOK_SECRET = "local-test-webhook-secret";
+process.env.STRIPE_SECRET_KEY = "local-test-key";
+process.env.STRIPE_WEBHOOK_SECRET = WEBHOOK_SECRET;
+process.env.NODE_ENV = "test";
+process.env.SCHEDULER_ENABLED = "false";
+
+const { db, pool, sessionPool } = await import("../src/db.js");
+const { productLicenses, schoolMemberships, schools } = await import("../src/schema/core.js");
+const { students } = await import("../src/schema/students.js");
+const { auditLogs } = await import("../src/schema/shared.js");
+const { schoolSeatInvoices, schoolSeatOverages } = await import("../src/schema/schoolSeats.js");
+const { calculateInvoice } = await import("../src/config/pricing.js");
+const { runWithTenantContext } = await import("../src/middleware/tenantContext.js");
+const { schedulerPool, schedulerLockPool } = await import("../src/services/schedulerDb.js");
+const { setStripeClientForTests } = await import("../src/services/stripeClient.js");
+const seatService = await import("../src/services/schoolSeats.js");
+const storage = await import("../src/services/storage.js");
+const { signUserToken } = await import("../src/services/jwt.js");
+const { default: errorMonitor } = await import("../src/services/errorMonitor.js");
+const { createApp } = await import("../src/app.js");
+
+const TAG = `seat_billing_${randomUUID()}`;
+const DOMAIN = `${TAG}.example.invalid`;
+const PLAN_ENDS = new Date("2027-06-01T15:00:00.000Z");
+const NOVEMBER_END = new Date("2026-12-01T00:30:00.000Z"); // Nov 30, 7:30 pm in New York
+const DECEMBER_END = new Date("2027-01-01T00:30:00.000Z"); // Dec 31, 7:30 pm in New York
+const signer = new Stripe("local-test-key");
+const schoolIds: string[] = [];
+let stripe: ReturnType<typeof createFakeStripe>;
+let server: Server;
+let baseUrl: string;
+let superToken: string;
+let superId: string;
+
+const asSystem = <T>(operation: () => Promise<T>) => runWithTenantContext({ isSuper: true }, operation);
+
+async function addStudents(schoolId: string, count: number, status = "active") {
+  if (count === 0) return;
+  await asSystem(() => db.insert(students).values(Array.from({ length: count }, (_, index) => ({
+    schoolId, firstName: "Made-up", lastName: `Student ${index}`, status,
+  }))));
+}
+
+type SchoolOptions = {
+  active: number;
+  seats?: number;
+  paid?: boolean;
+  planEndsAt?: Date | null;
+  timeZone?: string;
+  product?: string | null;
+};
+
+async function makeSchool(label: string, options: SchoolOptions) {
+  const id = randomUUID();
+  schoolIds.push(id);
+  await asSystem(async () => {
+    await db.insert(schools).values({
+      id,
+      name: `Seat fixture ${label}`,
+      slug: `${TAG}_${label}`,
+      domain: DOMAIN,
+      planTier: "pro",
+      planStatus: "active",
+      activeUntil: options.planEndsAt === undefined ? PLAN_ENDS : options.planEndsAt,
+      schoolTimezone: options.timeZone ?? "America/New_York",
+      billingEmail: `billing@${DOMAIN}`,
+      ...(options.seats === undefined ? {} : { maxLicenses: options.seats }),
+      ...(options.paid === false ? {} : {
+        lastPaymentDate: new Date("2026-06-01T15:00:00.000Z"), lastPaymentAmount: 60_000, totalPaid: 60_000,
+      }),
+    });
+    if (options.product !== null) {
+      await db.insert(productLicenses).values({
+        schoolId: id, product: options.product ?? "PASSPILOT", status: "active", expiresAt: PLAN_ENDS,
+      });
+    }
+  });
+  await addStudents(id, options.active);
+  return id;
+}
+
+async function staffToken(schoolId: string, role: "admin" | "school_admin" | "teacher" | "office_staff" | "parent") {
+  const email = `${role}.${randomUUID()}@${DOMAIN}`;
+  const user = await asSystem(() => storage.createUser({ email, firstName: "Made-up", lastName: "Staff" }));
+  await asSystem(() => storage.createMembership({ userId: user.id, schoolId, role, status: "active" }));
+  return signUserToken({ userId: user.id, email, isSuperAdmin: false });
+}
+
+async function api(method: string, path: string, token: string | null, body?: unknown, headers: Record<string, string> = {}) {
+  const response = await fetch(`${baseUrl}${path}`, {
+    method,
+    headers: {
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
+      ...(body === undefined ? {} : { "content-type": "application/json" }),
+      ...headers,
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const text = await response.text();
+  return { status: response.status, body: text ? JSON.parse(text) : null, text };
+}
+
+async function deliver(type: string, object: object, eventId = `evt_${randomUUID()}`) {
+  const payload = JSON.stringify({ id: eventId, object: "event", type, data: { object } });
+  const response = await fetch(`${baseUrl}/admin/billing/stripe/webhook`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "stripe-signature": signer.webhooks.generateTestHeaderString({ payload, secret: WEBHOOK_SECRET }),
+    },
+    body: payload,
+  });
+  assert.equal(response.status, 200, await response.text());
+}
+
+const yearlyPaid = (schoolId: string, studentCount: number) => deliver("invoice.paid", {
+  id: `in_yearly_${randomUUID()}`, object: "invoice", amount_paid: 70_000,
+  metadata: { schoolId, studentCount: String(studentCount), products: "PASSPILOT" },
+});
+
+const scan = (now: Date) => asSystem(() => seatService.runSeatBillingScan(db, now));
+const seatsOf = async (schoolId: string) => {
+  const seats = await asSystem(() => seatService.getSchoolSeats(schoolId));
+  assert.ok(seats);
+  return seats;
+};
+const invoicesOf = (schoolId: string) => asSystem(() => db.select().from(schoolSeatInvoices)
+  .where(eq(schoolSeatInvoices.schoolId, schoolId)).orderBy(schoolSeatInvoices.billingMonth));
+async function onlyInvoice(schoolId: string) {
+  const rows = await invoicesOf(schoolId);
+  assert.equal(rows.length, 1);
+  return rows[0]!;
+}
+async function readSchool(id: string) {
+  const [school] = await asSystem(() => db.select().from(schools).where(eq(schools.id, id)));
+  const licenses = await asSystem(() => db.select().from(productLicenses).where(eq(productLicenses.schoolId, id)));
+  assert.ok(school);
+  return { school, licenses };
+}
+const auditActions = async (schoolId: string) => (await asSystem(() => db.select({ action: auditLogs.action })
+  .from(auditLogs).where(and(eq(auditLogs.schoolId, schoolId), eq(auditLogs.entityType, "school_seat_invoice"))))).map((row) => row.action);
+
+const seatApi = (method: string, path: string, body?: unknown) =>
+  api(method, `/super-admin/seat-invoices${path}`, superToken, body);
+
+/** A school 12 over 200 seats with its November invoice prepared. */
+async function preparedSchool(label: string, options: Partial<SchoolOptions> = {}) {
+  const id = await makeSchool(label, { active: 212, seats: 200, ...options });
+  await scan(NOVEMBER_END);
+  return { id, invoice: await onlyInvoice(id) };
+}
+
+async function sentSchool(label: string) {
+  const { id, invoice } = await preparedSchool(label);
+  const response = await seatApi("POST", `/${invoice.id}/send`, { revision: invoice.revision });
+  assert.equal(response.status, 200, response.text);
+  const sent = await onlyInvoice(id);
+  assert.ok(sent.stripeInvoiceId);
+  return { id, invoice: sent, stripeId: sent.stripeInvoiceId };
+}
+
+before(async () => {
+  const email = `owner@${DOMAIN}`;
+  const owner = await storage.createUser({ email, firstName: "Made-up", lastName: "Owner", isSuperAdmin: true });
+  superId = owner.id;
+  superToken = signUserToken({ userId: owner.id, email, isSuperAdmin: true });
+  server = createServer(createApp());
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api`;
+});
+
+beforeEach(() => {
+  stripe = createFakeStripe();
+  setStripeClientForTests(stripe);
+});
+
+after(async () => {
+  try {
+    setStripeClientForTests(undefined);
+    await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
+    await asSystem(async () => {
+      for (const id of schoolIds) {
+        await db.delete(schoolSeatInvoices).where(eq(schoolSeatInvoices.schoolId, id));
+        await db.delete(schoolSeatOverages).where(eq(schoolSeatOverages.schoolId, id));
+        await db.delete(auditLogs).where(eq(auditLogs.schoolId, id));
+        await db.delete(students).where(eq(students.schoolId, id));
+        await db.delete(productLicenses).where(eq(productLicenses.schoolId, id));
+        await db.delete(schoolMemberships).where(eq(schoolMemberships.schoolId, id));
+        // Lifecycle guards retain school roots, so disable this fixture instead.
+        await db.update(schools).set({ isActive: false, disabledAt: new Date(), lastPaymentDate: null }).where(eq(schools.id, id));
+      }
+    });
+  } finally {
+    await errorMonitor.disposeAndWait();
+    await Promise.allSettled([pool.end(), sessionPool.end(), schedulerPool.end(), schedulerLockPool.end()]);
+  }
+});
+
+describe("counting seats", { concurrency: false }, () => {
+  it("counts over, at and under the limit from active students only", async () => {
+    const over = await makeSchool("over", { active: 7, seats: 5 });
+    await addStudents(over, 4, "inactive");
+    const at = await makeSchool("at", { active: 5, seats: 5 });
+    const under = await makeSchool("under", { active: 3, seats: 5 });
+
+    assert.deepEqual(
+      [await seatsOf(over), await seatsOf(at), await seatsOf(under)].map((seats) => [seats.activeStudents, seats.over]),
+      [[7, 2], [5, 0], [3, 0]]
+    );
+  });
+
+  it("never calls a school that has not paid over its default 100 seats", async () => {
+    const id = await makeSchool("never-paid", { active: 120, paid: false });
+    assert.equal((await readSchool(id)).school.maxLicenses, 100);
+    const seats = await seatsOf(id);
+    assert.deepEqual([seats.seatsPaid, seats.activeStudents, seats.over, seats.hasRecordedPayment], [100, 120, 0, false]);
+
+    await scan(NOVEMBER_END);
+    assert.equal((await invoicesOf(id)).length, 0);
+    const notice = await api("GET", `/schools/${id}/seat-notice`, await staffToken(id, "admin"));
+    assert.deepEqual([notice.status, notice.body], [200, { notice: null }]);
+  });
+});
+
+describe("the school's notice", { concurrency: false }, () => {
+  it("reaches school admins only, and states no price", async () => {
+    const id = await makeSchool("notice", { active: 7, seats: 5, planEndsAt: new Date(Date.now() + 200 * 86_400_000) });
+    const other = await makeSchool("notice-other", { active: 1, seats: 5 });
+    const path = `/schools/${id}/seat-notice`;
+    for (const role of ["admin", "school_admin"] as const) {
+      const response = await api("GET", path, await staffToken(id, role));
+      assert.equal(response.status, 200, response.text);
+      assert.deepEqual(response.body.notice, {
+        seatsPaid: 5, activeStudents: 7, over: 2, invoiced: 0, beingPrepared: 0, toBill: 2, nextStep: "billed_this_month_end",
+      });
+      assert.doesNotMatch(response.text, /cents|rate|price|total|\$/i);
+    }
+    for (const role of ["teacher", "office_staff", "parent"] as const) {
+      const response = await api("GET", path, await staffToken(id, role));
+      assert.equal(response.status, 403, response.text);
+    }
+    const outsider = await staffToken(other, "admin");
+    assert.equal((await api("GET", path, outsider)).status, 403);
+    // Naming their own school in the header does not open another school's path.
+    assert.equal((await api("GET", path, outsider, undefined, { "x-school-id": other })).status, 403);
+    assert.equal((await api("GET", path, null)).status, 401);
+  });
+
+  it("does not show seat billing to teachers through the school record", async () => {
+    const { id } = await preparedSchool("record");
+    const response = await api("GET", `/schools/${id}`, await staffToken(id, "teacher"));
+    assert.equal(response.status, 200, response.text);
+    assert.doesNotMatch(response.text, /overSince|over_since|extraStudents|seat_invoice/i);
+  });
+
+  it("never stops a school that is over from adding a student", async () => {
+    const id = await makeSchool("adding", { active: 7, seats: 5 });
+    const token = await staffToken(id, "admin");
+    const response = await api("POST", "/students", token, { firstName: "Made-up", lastName: "Newcomer" }, { "x-school-id": id });
+    assert.ok(response.status === 200 || response.status === 201, response.text);
+    const bulk = await api("POST", "/students/bulk", token, {
+      students: [{ firstName: "Made-up", lastName: "Second" }, { firstName: "Made-up", lastName: "Third" }],
+    }, { "x-school-id": id });
+    assert.ok(bulk.status === 200 || bulk.status === 201, bulk.text);
+    assert.equal((await seatsOf(id)).over, 5);
+  });
+});
+
+describe("month end", { concurrency: false }, () => {
+  it("prepares one invoice for the months left, at the yearly invoice's rate", async () => {
+    const { id, invoice } = await preparedSchool("month-end");
+    const yearly = calculateInvoice(["PASSPILOT"], 212, { has24x7Monitoring: true });
+    const rate = yearly.lineItems[0]!.perStudentCents;
+    assert.deepEqual(
+      [invoice.status, invoice.billingMonth, invoice.seatsPaid, invoice.activeStudents, invoice.extraStudents, invoice.monthsLeft],
+      ["prepared", "2026-11", 200, 212, 12, 6]
+    );
+    assert.equal(invoice.rateCents, rate);
+    assert.equal(invoice.totalCents, 12 * Math.round((rate * 6) / 12));
+    assert.equal(invoice.includeAfterHours, false);
+    assert.equal(invoice.afterHoursRateCents, yearly.addonItems[0]!.unitAmountCents);
+
+    await scan(NOVEMBER_END);
+    await scan(new Date("2026-12-02T15:00:00.000Z"));
+    assert.equal((await invoicesOf(id)).length, 1);
+    assert.equal(stripe.invoiceStore.size, 0, "preparing never contacts Stripe");
+  });
+
+  it("waits for the last day of the month in each school's own timezone", async () => {
+    const east = await makeSchool("east", { active: 7, seats: 5, timeZone: "America/New_York" });
+    const west = await makeSchool("west", { active: 7, seats: 5, timeZone: "America/Los_Angeles" });
+    await scan(new Date("2026-11-30T15:00:00.000Z"));
+    assert.deepEqual([(await invoicesOf(east)).length, (await invoicesOf(west)).length], [0, 0]);
+    await scan(NOVEMBER_END); // 7:30 pm in New York, 4:30 pm in Los Angeles
+    assert.deepEqual([(await invoicesOf(east)).length, (await invoicesOf(west)).length], [1, 0]);
+    await scan(new Date("2026-12-01T03:00:00.000Z")); // 7 pm on November 30 in Los Angeles
+    assert.equal((await onlyInvoice(west)).billingMonth, "2026-11");
+  });
+
+  it("keeps the date a school first went over and drops it when it is back under", async () => {
+    const id = await makeSchool("since", { active: 7, seats: 5 });
+    const first = new Date("2026-11-03T15:00:00.000Z");
+    await scan(first);
+    await scan(new Date("2026-11-20T15:00:00.000Z"));
+    assert.deepEqual((await seatsOf(id)).overSince, first);
+
+    await asSystem(() => db.update(students).set({ status: "inactive" }).where(eq(students.schoolId, id)));
+    await scan(NOVEMBER_END);
+    assert.equal((await seatsOf(id)).overSince, null);
+    assert.equal((await invoicesOf(id)).length, 0, "a school back under its seats gets no invoice");
+  });
+
+  it("leaves the last month before renewal to the renewal", async () => {
+    const id = await makeSchool("renewal", { active: 7, seats: 5, planEndsAt: new Date("2026-12-31T15:00:00.000Z") });
+    await scan(NOVEMBER_END);
+    assert.equal((await invoicesOf(id)).length, 0);
+  });
+
+  it("prepares nothing for a suspended school", async () => {
+    const id = await makeSchool("suspended", { active: 7, seats: 5 });
+    await asSystem(() => db.update(schools).set({ status: "suspended" }).where(eq(schools.id, id)));
+    await scan(NOVEMBER_END);
+    assert.equal((await invoicesOf(id)).length, 0);
+  });
+
+  it("shows a school with no plan end date without a price until the months are filled in", async () => {
+    const { id, invoice } = await preparedSchool("no-end", { planEndsAt: null });
+    assert.deepEqual([invoice.monthsLeft, invoice.totalCents], [null, null]);
+    const refused = await seatApi("POST", `/${invoice.id}/send`, { revision: invoice.revision });
+    assert.deepEqual([refused.status, refused.body.code], [400, "NOT_PRICED"]);
+    assert.equal(stripe.invoiceStore.size, 0);
+
+    const priced = await seatApi("PATCH", `/${invoice.id}`, { revision: invoice.revision, monthsLeft: 4 });
+    assert.equal(priced.body.invoice.totalCents, 12 * Math.round((invoice.rateCents! * 4) / 12));
+    const sent = await seatApi("POST", `/${invoice.id}/send`, { revision: priced.body.invoice.revision });
+    assert.equal(sent.status, 200, sent.text);
+    assert.equal((await onlyInvoice(id)).status, "sent");
+  });
+});
+
+describe("the super admin's prepared invoices", { concurrency: false }, () => {
+  it("are out of reach for school staff", async () => {
+    const { id, invoice } = await preparedSchool("staff-refused");
+    const token = await staffToken(id, "admin");
+    const body = { revision: invoice.revision };
+    for (const [method, path] of [["GET", ""], ["PATCH", `/${invoice.id}`], ["POST", `/${invoice.id}/send`], ["POST", `/${invoice.id}/discard`], ["POST", `/${invoice.id}/check`]] as const) {
+      const response = await api(method, `/super-admin/seat-invoices${path}`, token, method === "GET" ? undefined : body);
+      assert.equal(response.status, 403, `${method} ${path}`);
+    }
+    assert.equal((await onlyInvoice(id)).status, "prepared");
+  });
+
+  it("are listed with the school's current count, and mark the school as over", async () => {
+    const { id, invoice } = await preparedSchool("listed");
+    await addStudents(id, 3);
+    const list = await seatApi("GET", `?schoolId=${id}`);
+    assert.equal(list.status, 200, list.text);
+    assert.equal(list.body.invoices.length, 1);
+    assert.equal(list.body.invoices[0].id, invoice.id);
+    assert.deepEqual(list.body.invoices[0].current, { seatsPaid: 200, activeStudents: 215, over: 15 });
+
+    const detail = await api("GET", `/super-admin/schools/${id}`, superToken);
+    assert.equal(detail.body.seats.over, 15);
+    assert.equal(detail.body.seats.overSince, NOVEMBER_END.toISOString());
+    const all = await api("GET", `/super-admin/schools?search=${TAG}`, superToken);
+    const listed = all.body.schools.find((school: { id: string }) => school.id === id);
+    assert.deepEqual([listed.seats.over, listed.seats.extrasPrepared], [15, 12]);
+  });
+
+  it("can be changed, and refuse a stale or impossible change", async () => {
+    const { invoice } = await preparedSchool("changed");
+    const changed = await seatApi("PATCH", `/${invoice.id}`, {
+      revision: invoice.revision, extraStudents: 10, monthsLeft: 3, rateCents: 400, includeAfterHours: true,
+    });
+    assert.equal(changed.status, 200, changed.text);
+    assert.equal(changed.body.invoice.totalCents, 10 * (100 + Math.round((invoice.afterHoursRateCents! * 3) / 12)));
+
+    const stale = await seatApi("PATCH", `/${invoice.id}`, { revision: invoice.revision, extraStudents: 1 });
+    assert.deepEqual([stale.status, stale.body.code], [409, "STALE"]);
+    const revision = changed.body.invoice.revision;
+    for (const impossible of [{ extraStudents: 0 }, { extraStudents: 1.5 }, { monthsLeft: 0 }, { monthsLeft: 61 }, { rateCents: -1 }, { totalCents: 5 }]) {
+      assert.equal((await seatApi("PATCH", `/${invoice.id}`, { revision, ...impossible })).status, 400, JSON.stringify(impossible));
+    }
+  });
+
+  it("can be discarded: nothing is sent, and the students come up again next month", async () => {
+    const { id, invoice } = await preparedSchool("discarded");
+    const discarded = await seatApi("POST", `/${invoice.id}/discard`, { revision: invoice.revision });
+    assert.equal(discarded.body.invoice.status, "discarded");
+    assert.equal((await seatApi("POST", `/${invoice.id}/send`, { revision: discarded.body.invoice.revision })).status, 409);
+    assert.equal(stripe.invoiceStore.size, 0);
+
+    await scan(new Date("2026-12-02T15:00:00.000Z"));
+    assert.equal((await invoicesOf(id)).length, 1, "a discarded month is not prepared again");
+    await scan(DECEMBER_END);
+    assert.deepEqual((await invoicesOf(id)).map((row) => [row.billingMonth, row.status, row.extraStudents, row.monthsLeft]),
+      [["2026-11", "discarded", 12, 6], ["2026-12", "prepared", 12, 5]]);
+  });
+
+  it("are sent once, as an invoice the yearly webhook does not recognise", async () => {
+    const { id, invoice } = await preparedSchool("sent");
+    const ticked = await seatApi("PATCH", `/${invoice.id}`, { revision: invoice.revision, includeAfterHours: true });
+    const revision = ticked.body.invoice.revision;
+    const answers = await Promise.all([1, 2].map(() => seatApi("POST", `/${invoice.id}/send`, { revision })));
+    assert.deepEqual(answers.map((answer) => answer.status).sort(), [200, 409]);
+
+    const sent = await onlyInvoice(id);
+    assert.equal(sent.status, "sent");
+    assert.equal(sent.sentBy, superId);
+    assert.equal(stripe.invoiceStore.size, 1);
+    assert.deepEqual(stripe.emailed, [sent.stripeInvoiceId]);
+    const created = stripe.invoiceStore.get(sent.stripeInvoiceId!)!;
+    assert.equal("schoolId" in created.metadata, false);
+    assert.equal(Object.values(created.metadata).includes(id), true);
+    assert.equal(created.params.collection_method, "send_invoice");
+    assert.equal(created.params.auto_advance, false);
+    assert.equal(stripe.linesOf(created.id).length, 2);
+    assert.equal(stripe.totalOf(created.id), sent.totalCents);
+    assert.deepEqual((await auditActions(id)).sort(), ["billing.extra_seats_invoice_changed", "billing.extra_seats_invoice_sent"]);
+  });
+
+  it("go back to prepared with no Stripe invoice left when Stripe fails before the invoice is final", async () => {
+    const { id, invoice } = await preparedSchool("stripe-fails");
+    stripe.failNext("invoiceItems.create");
+    const failed = await seatApi("POST", `/${invoice.id}/send`, { revision: invoice.revision });
+    assert.deepEqual([failed.status, failed.body.code], [502, "STRIPE_FAILED"]);
+    const released = await onlyInvoice(id);
+    assert.deepEqual([released.status, released.stripeInvoiceId, stripe.invoiceStore.size], ["prepared", null, 0]);
+
+    const retried = await seatApi("POST", `/${invoice.id}/send`, { revision: released.revision });
+    assert.equal(retried.status, 200, retried.text);
+    assert.equal(stripe.invoiceStore.size, 1);
+    assert.equal(stripe.totalOf([...stripe.invoiceStore.keys()][0]!), released.totalCents);
+  });
+
+  it("resume the same Stripe invoice when only the email failed", async () => {
+    const { id, invoice } = await preparedSchool("email-fails");
+    stripe.failNext("invoices.sendInvoice");
+    assert.equal((await seatApi("POST", `/${invoice.id}/send`, { revision: invoice.revision })).status, 502);
+    const interrupted = await onlyInvoice(id);
+    assert.equal(interrupted.status, "sending");
+    assert.equal((await seatsOf(id)).extrasToBill, 0, "an invoice being sent already covers its students");
+
+    const retried = await seatApi("POST", `/${invoice.id}/send`, { revision: interrupted.revision });
+    assert.equal(retried.status, 200, retried.text);
+    assert.equal((await onlyInvoice(id)).stripeInvoiceId, interrupted.stripeInvoiceId);
+    assert.equal(stripe.invoiceStore.size, 1);
+    assert.equal(stripe.emailed.length, 1);
+  });
+
+  it("go to the school's current billing email, not the one Stripe first had", async () => {
+    const { id, invoice } = await preparedSchool("new-email");
+    const customer = await stripe.customers.create({ email: `old@${DOMAIN}` });
+    const current = `new@${DOMAIN}`;
+    await asSystem(() => db.update(schools).set({ stripeCustomerId: customer.id, billingEmail: current }).where(eq(schools.id, id)));
+    const sent = await seatApi("POST", `/${invoice.id}/send`, { revision: invoice.revision });
+    assert.equal(sent.status, 200, sent.text);
+    assert.deepEqual(stripe.customers.created.map((entry) => [entry.id, entry.email]), [[customer.id, current]]);
+  });
+
+  it("are not finished by a send that a later one replaced", async () => {
+    const { id, invoice } = await preparedSchool("replaced");
+    stripe.failNext("invoices.sendInvoice");
+    await seatApi("POST", `/${invoice.id}/send`, { revision: invoice.revision });
+    const first = await onlyInvoice(id);
+    const answers = await Promise.all([1, 2].map(() => seatApi("POST", `/${invoice.id}/send`, { revision: first.revision })));
+    assert.deepEqual(answers.map((answer) => answer.status).sort(), [200, 409]);
+    assert.deepEqual([stripe.invoiceStore.size, stripe.emailed.length, (await onlyInvoice(id)).sendAttempt], [1, 1, 2]);
+  });
+
+  it("are not sent under Stripe's smallest amount", async () => {
+    const { invoice } = await preparedSchool("too-small");
+    const small = await seatApi("PATCH", `/${invoice.id}`, { revision: invoice.revision, extraStudents: 1, monthsLeft: 1, rateCents: 300 });
+    const refused = await seatApi("POST", `/${invoice.id}/send`, { revision: small.body.invoice.revision });
+    assert.deepEqual([refused.status, refused.body.code, stripe.invoiceStore.size], [400, "TOTAL_TOO_SMALL", 0]);
+  });
+});
+
+describe("payment", { concurrency: false }, () => {
+  it("adds the seats once and leaves the plan alone, however often the event arrives", async () => {
+    const { id, invoice, stripeId } = await sentSchool("paid");
+    const before = await readSchool(id);
+    const paid = stripe.pay(stripeId);
+    await deliver("invoice.paid", paid, "evt_repeated");
+    await deliver("invoice.paid", paid, "evt_repeated");
+    await Promise.all([deliver("invoice.paid", paid), deliver("invoice.paid", paid)]);
+
+    const { school, licenses } = await readSchool(id);
+    assert.equal(school.maxLicenses, 212);
+    assert.equal(school.totalPaid, 60_000 + invoice.totalCents!);
+    assert.equal(school.lastPaymentAmount, invoice.totalCents);
+    assert.deepEqual(school.activeUntil, before.school.activeUntil);
+    assert.equal(school.planTier, "pro");
+    assert.equal(school.planStatus, "active");
+    assert.equal(school.status, before.school.status);
+    assert.equal(school.stripeSubscriptionId, before.school.stripeSubscriptionId);
+    assert.deepEqual(licenses, before.licenses);
+
+    const row = await onlyInvoice(id);
+    assert.deepEqual([row.status, row.amountPaidCents], ["paid", invoice.totalCents]);
+    assert.equal((await auditActions(id)).filter((action) => action === "billing.extra_seats_paid").length, 1);
+    const seats = await seatsOf(id);
+    assert.deepEqual([seats.over, seats.extrasBilled], [0, 0]);
+  });
+
+  it("does not add a year for a paid extras invoice even when the plan is close to its end", async () => {
+    const { id, stripeId } = await sentSchool("no-extra-year");
+    await deliver("invoice.paid", stripe.pay(stripeId));
+    assert.deepEqual((await readSchool(id)).school.activeUntil, PLAN_ENDS);
+  });
+
+  it("does not mark the school past due when a payment fails", async () => {
+    const { id, stripeId } = await sentSchool("failed");
+    await deliver("invoice.payment_failed", stripe.invoiceStore.get(stripeId)!);
+    assert.equal((await readSchool(id)).school.planStatus, "active");
+    assert.equal((await onlyInvoice(id)).status, "sent");
+    assert.ok((await auditActions(id)).includes("billing.extra_seats_payment_failed"));
+  });
+
+  it("changes nothing for an invoice it does not know", async () => {
+    const { id, invoice, stripeId } = await sentSchool("unknown");
+    const paid = stripe.pay(stripeId);
+    await deliver("invoice.paid", { ...paid, id: "in_someone_else" });
+    assert.equal((await readSchool(id)).school.maxLicenses, 200);
+    assert.equal((await onlyInvoice(id)).status, invoice.status);
+    assert.ok((await auditActions(id)).includes("billing.extra_seats_needs_review"));
+  });
+
+  it("can be picked up from Stripe when its event never arrived", async () => {
+    const { id, invoice, stripeId } = await sentSchool("missed-event");
+    const unpaid = await seatApi("POST", `/${invoice.id}/check`, {});
+    assert.deepEqual([unpaid.status, unpaid.body.invoice.status], [200, "sent"]);
+    const paid = stripe.pay(stripeId);
+    assert.equal((await seatApi("POST", `/${invoice.id}/check`, {})).body.invoice.status, "paid");
+    await deliver("invoice.paid", paid);
+    assert.equal((await readSchool(id)).school.maxLicenses, 212);
+  });
+});
+
+describe("never billing an extra student twice", { concurrency: false }, () => {
+  it("bills only the newcomers while last month's invoice is unpaid", async () => {
+    const { id, stripeId } = await sentSchool("two-months");
+    await addStudents(id, 5);
+    await scan(DECEMBER_END);
+    const rows = await invoicesOf(id);
+    assert.deepEqual(rows.map((row) => [row.billingMonth, row.status, row.extraStudents, row.monthsLeft]),
+      [["2026-11", "sent", 12, 6], ["2026-12", "prepared", 5, 5]]);
+
+    await deliver("invoice.paid", stripe.pay(stripeId));
+    const seats = await seatsOf(id);
+    assert.deepEqual([seats.seatsPaid, seats.over, seats.extrasPrepared, seats.extrasToBill], [212, 5, 5, 0]);
+    await scan(new Date("2027-02-01T00:30:00.000Z"));
+    assert.equal((await invoicesOf(id)).length, 2);
+  });
+
+  it("prepares nothing the second month when nobody was added", async () => {
+    const { id } = await sentSchool("quiet-month");
+    await scan(DECEMBER_END);
+    assert.equal((await invoicesOf(id)).length, 1);
+  });
+
+  it("does not catch up students who arrived after the month was closed", async () => {
+    const { id } = await sentSchool("after-close");
+    await addStudents(id, 2);
+    await scan(new Date("2026-12-02T15:00:00.000Z"));
+    assert.equal((await invoicesOf(id)).length, 1);
+  });
+
+  it("lets a yearly payment reset the seats to its own count", async () => {
+    const { id, stripeId } = await sentSchool("yearly");
+    await addStudents(id, 3);
+    await scan(DECEMBER_END);
+    const waiting = (await invoicesOf(id))[1]!;
+    assert.equal(waiting.status, "prepared");
+
+    await yearlyPaid(id, 215);
+    assert.equal((await readSchool(id)).school.maxLicenses, 215);
+    const [sent, closed] = await invoicesOf(id);
+    assert.equal(closed!.status, "discarded");
+    assert.equal((await seatApi("POST", `/${waiting.id}/send`, { revision: closed!.revision })).status, 409);
+    assert.ok(sent!.supersededAt);
+
+    // The old extras invoice can still be paid, but its students are already counted.
+    const total = (await readSchool(id)).school.totalPaid;
+    await deliver("invoice.paid", stripe.pay(stripeId));
+    const { school } = await readSchool(id);
+    assert.equal(school.maxLicenses, 215);
+    assert.equal(school.totalPaid, total + sent!.totalCents!);
+  });
+
+  it("counts students again when a yearly payment covers fewer than the school has", async () => {
+    const { id } = await sentSchool("yearly-short");
+    await yearlyPaid(id, 205);
+    const seats = await seatsOf(id);
+    assert.deepEqual([seats.seatsPaid, seats.over, seats.extrasBilled, seats.extrasToBill], [205, 7, 0, 7]);
+  });
+
+  it("counts the students again after an invoice is voided", async () => {
+    const { id, stripeId } = await sentSchool("voided");
+    const invoice = stripe.invoiceStore.get(stripeId)!;
+    invoice.status = "void";
+    await deliver("invoice.voided", invoice);
+    await deliver("invoice.voided", invoice);
+    assert.equal((await onlyInvoice(id)).status, "void");
+    assert.equal((await readSchool(id)).school.maxLicenses, 200);
+    await scan(DECEMBER_END);
+    assert.deepEqual((await invoicesOf(id)).map((row) => [row.status, row.extraStudents]), [["void", 12], ["prepared", 12]]);
+  });
+});

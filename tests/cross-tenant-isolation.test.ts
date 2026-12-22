@@ -65,6 +65,7 @@ import {
 import { getClasspilotDashboardSnapshot } from "../dist/services/classpilotDashboardSnapshot.js";
 import { getPasspilotRules } from "../dist/services/passpilotRulesAdmin.js";
 import { getClasspilotDigitalUsage } from "../dist/services/classpilotUsageRead.js";
+import { getSchoolSeats, listSeatInvoices } from "../dist/services/schoolSeats.js";
 import db, { pool } from "../dist/db.js";
 import { runWithTenantContext } from "../dist/middleware/tenantContext.js";
 
@@ -994,6 +995,28 @@ describe("cross-school isolation", () => {
     const sessionsB = await inSchool(schoolB.id, () => getActiveSessionsForStudents(schoolB.id, requestedIds));
     assert.deepEqual(sessionsA.map((session: any) => session.studentId), [studentA.id]);
     assert.deepEqual(sessionsB.map((session: any) => session.studentId), [studentB.id]);
+  });
+
+  it("seat counts and extra-student invoices stay with their school", async () => {
+    await asSystem(async () => {
+      for (const [school, active] of [[schoolA, 3], [schoolB, 9]] as const) {
+        await db.execute(sql`
+          INSERT INTO school_seat_invoices (school_id, billing_month, seats_paid, active_students, extra_students)
+          VALUES (${school.id}, '2026-11', 1, ${active}, ${active - 1})
+        `);
+      }
+    });
+    try {
+      const invoicesA = await inSchool(schoolA.id, () => listSeatInvoices({ schoolId: schoolA.id }));
+      assert.deepEqual(invoicesA.map((invoice) => [invoice.schoolId, invoice.extraStudents]), [[schoolA.id, 2]]);
+      const seatsA = await inSchool(schoolA.id, () => getSchoolSeats(schoolA.id));
+      const seatsB = await inSchool(schoolB.id, () => getSchoolSeats(schoolB.id));
+      assert.deepEqual([seatsA?.extrasPrepared, seatsB?.extrasPrepared], [2, 8]);
+    } finally {
+      await asSystem(() => db.execute(sql`
+        DELETE FROM school_seat_invoices WHERE school_id IN (${schoolA.id}, ${schoolB.id})
+      `).then(() => undefined));
+    }
   });
 
   it("updateEnrollmentSettings creates missing settings rows for legacy schools", async () => {

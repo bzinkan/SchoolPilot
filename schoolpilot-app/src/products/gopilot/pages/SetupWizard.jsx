@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Car, X, AlertCircle, RefreshCw, Settings, ShieldCheck } from 'lucide-react';
 import { useGoPilotAuth } from '../../../hooks/useGoPilotAuth';
+import SeatNotice from '../../../shared/components/SeatNotice';
 import api from '../../../shared/utils/api';
 
 /** Safely extract an array from API response data (handles wrapped objects). */
@@ -370,6 +371,7 @@ export default function SchoolSetupWizard() {
 
       {/* Main Content */}
       <main className="max-w-6xl mx-auto px-4 py-6">
+        <SeatNotice />
         {error && (
           <div className="mb-4 p-3 bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-800 rounded-lg flex items-center gap-3 text-red-700 dark:text-red-400 text-sm">
             <AlertCircle className="w-4 h-4 flex-shrink-0" />

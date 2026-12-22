@@ -70,6 +70,7 @@ import superAdminSoc2Routes from "./admin/soc2.js";
 import onboardingRoutes from "./admin/onboarding.js";
 import schoolInquiryRoutes from "./admin/schoolInquiries.js";
 import billingRoutes from "./admin/billing.js";
+import seatInvoiceRoutes from "./admin/seatInvoices.js";
 import attendanceRoutes from "./admin/attendance.js";
 import googleOAuthRoutes from "./google/oauth.js";
 import googleRosterConnectorRoutes from "./google/rosterConnector.js";
@@ -462,6 +463,7 @@ router.use("/classpilot/today-schedule", todayScheduleRoutes);
 // Admin - Super admin panel
 router.use("/admin/monitoring", superAdminMonitoringRoutes);
 router.use("/admin/soc2", superAdminSoc2Routes);
+router.use("/admin/seat-invoices", seatInvoiceRoutes);
 router.use("/admin", superAdminRoutes);
 router.use("/onboarding", onboardingRoutes);
 router.use("/admin/inquiries", schoolInquiryRoutes);

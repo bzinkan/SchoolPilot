@@ -33,6 +33,7 @@ import {
   createStaffIdentityForSchool,
   sendStaffIdentityError,
 } from "../../services/staffIdentity.js";
+import { countPreparedSeatInvoices, getSchoolSeats, listSchoolSeats, type SchoolSeats } from "../../services/schoolSeats.js";
 import { stopMailpilotMonitoringForSchool } from "../../services/mailpilotProvisioning.js";
 import { isValidMicrosoftTenantId } from "../../services/microsoftSignIn.js";
 import { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand } from "@aws-sdk/client-s3";
@@ -58,6 +59,12 @@ function requireSuperAdmin(req: any, res: any, next: any) {
 // per-school management once tables are RLS-enforced.
 const auth = [authenticate, requireSuperAdmin, bindTenantContext] as const;
 
+function seatSummary(seats: SchoolSeats | undefined) {
+  if (!seats) return null;
+  const { seatsPaid, activeStudents, over, overSince, extrasBilled, extrasPrepared, extrasToBill, hasRecordedPayment } = seats;
+  return { seatsPaid, activeStudents, over, overSince, extrasBilled, extrasPrepared, extrasToBill, hasRecordedPayment };
+}
+
 const TAX_CERT_BUCKET = process.env.TAX_CERT_BUCKET || "schoolpilot-documents";
 const s3 = new S3Client({ region: process.env.AWS_REGION || "us-east-1" });
 const upload = multer({
@@ -79,6 +86,7 @@ router.get("/stats", ...auth, async (req, res, next) => {
     const active = schools.filter((s) => s.status === "active").length;
     const suspended = schools.filter((s) => s.status === "suspended").length;
     const pendingInquiries = (await getSchoolInquiries({ status: "pending" })).length;
+    const preparedSeatInvoices = await countPreparedSeatInvoices();
 
     let totalStudents = 0;
     for (const school of schools) {
@@ -91,6 +99,7 @@ router.get("/stats", ...auth, async (req, res, next) => {
       suspendedSchools: suspended,
       totalStudents,
       pendingInquiries,
+      preparedSeatInvoices,
     });
   } catch (err) {
     next(err);
@@ -100,10 +109,11 @@ router.get("/stats", ...auth, async (req, res, next) => {
 // GET /api/super-admin/schools - List all schools
 router.get("/schools", ...auth, async (req, res, next) => {
   try {
-    const [schools, licenses, counts] = await Promise.all([
+    const [schools, licenses, counts, seats] = await Promise.all([
       getAllSchools(),
       getAllProductLicenses(),
       getSchoolCounts(),
+      listSchoolSeats(),
     ]);
 
     // Build a map of schoolId -> active product names
@@ -139,6 +149,7 @@ router.get("/schools", ...auth, async (req, res, next) => {
         adminCount: c.adminCount,
         teacherCount: c.teacherCount,
         studentCount: c.studentCount,
+        seats: seatSummary(seats.get(s.id)),
       };
     });
 
@@ -349,11 +360,12 @@ router.get("/schools/:id", ...auth, async (req, res, next) => {
       return res.status(404).json({ error: "School not found" });
     }
 
-    const [memberships, students, licenses, schoolSettings] = await Promise.all([
+    const [memberships, students, licenses, schoolSettings, seats] = await Promise.all([
       getMembershipsBySchool(school.id),
       getStudentsBySchool(school.id),
       getProductLicenses(school.id),
       getSettingsForSchool(school.id),
+      getSchoolSeats(school.id),
     ]);
 
     // Flatten membership + user data so the frontend can read email/displayName directly
@@ -381,6 +393,7 @@ router.get("/schools/:id", ...auth, async (req, res, next) => {
       teachers,
       staff: memberships.map(flattenMembership),
       studentCount: students.length,
+      seats: seatSummary(seats),
       products,
       productLicenses: licenses,
       schoolHours: {

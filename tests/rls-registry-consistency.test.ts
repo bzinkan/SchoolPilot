@@ -47,6 +47,7 @@ type Registry = {
     classpilotWindowsBrowserPostExpand: RegistryInventory;
     classpilotTodaySchedulePostExpand: RegistryInventory;
     classpilotAppsPostExpand: RegistryInventory;
+    schoolSeatBillingPostExpand: RegistryInventory;
   };
   reviewedEnablementRequests: Record<string, string[]>;
   semanticExceptions: {
@@ -98,6 +99,18 @@ function ciAllowlist(): string[] {
 }
 
 describe("semantic RLS registry", () => {
+  it("seat billing appends one complete reviewed bundle after the immutable app button inventory", () => {
+    const target = registry.inventories.schoolSeatBillingPostExpand;
+    const tables = ["school_seat_overages", "school_seat_invoices"];
+    assert.deepEqual(target.tables, [...registry.inventories.classpilotAppsPostExpand.tables, ...tables]);
+    assert.equal(target.count, 144);
+    assert.equal(target.sha256, sha256(target.tables));
+    assert.deepEqual(registry.reviewedEnablementRequests.schoolSeatBilling, tables);
+    assert.deepEqual(RLS_CURRENT_PRODUCTION_TABLES, target.tables);
+    assert.equal(isReviewedRlsEnforcementRequest(tables), true);
+    assert.equal(isReviewedRlsEnforcementRequest(tables.slice(0, 1)), false);
+    assert.equal(isReviewedRlsEnforcementRequest([...tables].reverse()), false);
+  });
   it("app buttons append one complete reviewed bundle after the immutable Today schedule inventory", () => {
     const target = registry.inventories.classpilotAppsPostExpand;
     assert.ok(target, "The app button inventory must be registered");
@@ -106,7 +119,6 @@ describe("semantic RLS registry", () => {
     assert.equal(target.count, 142);
     assert.equal(target.sha256, sha256(target.tables));
     assert.deepEqual(registry.reviewedEnablementRequests.classpilotApps, tables);
-    assert.deepEqual(RLS_CURRENT_PRODUCTION_TABLES, target.tables);
     assert.equal(isReviewedRlsEnforcementRequest(tables), true);
     assert.equal(isReviewedRlsEnforcementRequest(tables.slice(0, 1)), false);
     assert.equal(isReviewedRlsEnforcementRequest([...tables].reverse()), false);
@@ -306,7 +318,7 @@ describe("semantic RLS registry", () => {
     // CI admits the reviewed PassPilot rule bundle and the usage rollup table
     // ahead of production, which keeps the observed 121-table baseline until a
     // later adoption PR.
-    assert.deepEqual(ciAllowlist(), registry.inventories.classpilotAppsPostExpand.tables);
+    assert.deepEqual(ciAllowlist(), registry.inventories.schoolSeatBillingPostExpand.tables);
     assert.deepEqual(registry.inventories.mydeskImportsPostExpand.tables, [
       ...registry.inventories.mydeskSeatingPostExpand.tables,
       ...registry.reviewedEnablementRequests.mydeskImports!,

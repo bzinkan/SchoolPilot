@@ -72,6 +72,8 @@ export function apiFixture(url, identity) {
     case '/api/coverage/assignments': return { assignments: [] };
     case '/api/coverage/supervision-groups': return { groups: [] };
     case '/api/coverage/supervision-groups/browse': return { groups: [], total: 0, page: 1, totalPages: 1, facets: { categories: [], grades: [], staff: [] } };
+    // Undefined for a teacher, so a teacher's page asking for it fails the test.
+    case `/api/schools/${SCHOOL_ID}/seat-notice`: return identity.role === 'teacher' ? undefined : { notice: null };
     case '/api/admin/users': return { users: [] };
     case '/api/users/staff': return { staff: [] };
     case '/api/admin/teachers': return { teachers: [] };
