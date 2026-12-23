@@ -3707,8 +3707,7 @@ router.post("/device/command-acks", requireDeviceAuth, requireClasspilotEntitlem
       const ackState = state === "received" || state === "completed" || state === "failed" || state === "expired"
         ? state
         : null;
-      const result = raw?.result && typeof raw.result === "object" && "openedUrl" in raw.result
-        ? { ...raw.result, openedUrl: withoutStudentLink(raw.result.openedUrl) } : raw?.result ?? null;
+      const result = raw?.result ?? null;
       const serialized = result === null ? "" : JSON.stringify(result);
       if (!ackId || !commandId || !ackState || Buffer.byteLength(serialized, "utf8") > 16 * 1024) {
         receipts.push(terminalClasspilotCommandAckReceipt(

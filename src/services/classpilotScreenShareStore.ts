@@ -8,7 +8,7 @@
  */
 import { setTimeout as pause } from "node:timers/promises";
 import { redisCommand } from "../middleware/rateLimiter.js";
-import { ScreenShareRefused, type ScreenShare } from "./classpilotScreenShareRules.js";
+import { nextLook, ScreenShareRefused, type ScreenShare } from "./classpilotScreenShareRules.js";
 
 const KEEP_AFTER_DEADLINE_MS = 10 * 60_000;
 const USAGE_TTL_SECONDS = 62 * 24 * 60 * 60;
@@ -23,6 +23,10 @@ export interface ScreenShareBackend {
   /** Points a teacher at their share and returns the one it replaces. */
   swap(key: string, value: string, ttlMs: number): Promise<string | null>;
   add(key: string, amount: number, ttlSeconds: number): Promise<number>;
+  /** A list of names, each with the time it is due. `sooner` never puts one off. */
+  schedule(key: string, name: string, at: number, sooner: boolean): Promise<void>;
+  unschedule(key: string, name: string): Promise<void>;
+  due(key: string, now: number, most: number): Promise<string[]>;
 }
 
 const WRITE = `
@@ -63,12 +67,24 @@ export function redisScreenShareBackend(command: (args: string[]) => Promise<unk
     async add(key, amount, ttlSeconds) {
       return Number(await redis("EVAL", ADD, "1", key, String(Math.round(amount)), String(ttlSeconds)));
     },
+    async schedule(key, name, at, sooner) {
+      await redis("ZADD", key, ...(sooner ? ["LT"] : []), String(Math.ceil(at)), name);
+    },
+    async unschedule(key, name) {
+      await redis("ZREM", key, name);
+    },
+    async due(key, now, most) {
+      const names = await redis("ZRANGEBYSCORE", key, "-inf", String(now), "LIMIT", "0", String(most));
+      return Array.isArray(names) ? names.map(String) : [];
+    },
   };
 }
 
 /** One process only: local development and tests without Redis. */
 export function memoryScreenShareBackend(now: () => number = Date.now): ScreenShareBackend {
   const rows = new Map<string, Stored & { expiresAt: number }>();
+  const lists = new Map<string, Map<string, number>>();
+  const list = (key: string) => lists.get(key) ?? lists.set(key, new Map()).get(key)!;
   const live = (key: string) => {
     const row = rows.get(key);
     if (row && row.expiresAt > now()) return row;
@@ -95,16 +111,27 @@ export function memoryScreenShareBackend(now: () => number = Date.now): ScreenSh
       rows.set(key, { version: 1, data: String(total), expiresAt: now() + ttlSeconds * 1000 });
       return total;
     },
+    async schedule(key, name, at, sooner) {
+      const set = list(key).get(name);
+      if (!sooner || set === undefined || at < set) list(key).set(name, at);
+    },
+    async unschedule(key, name) { list(key).delete(name); },
+    async due(key, time, most) {
+      return [...list(key)].filter(([, at]) => at <= time).sort((a, b) => a[1] - b[1]).slice(0, most).map(([name]) => name);
+    },
   };
 }
 
 const prefix = () => `${process.env.REDIS_PREFIX ?? "schoolpilot"}:classpilot:screen-share`;
 const shareKey = (shareId: string) => `${prefix()}:share:${shareId}`;
+const lookKey = () => `${prefix()}:look`;
 
 export class ScreenShareStore {
   constructor(private readonly backend: ScreenShareBackend) {}
 
   async create(share: ScreenShare): Promise<void> {
+    // On the list first: a share nobody would look at must not exist.
+    await this.lookAt(share.id, nextLook(share, share.createdAt)!);
     const saved = await this.backend.write(shareKey(share.id), 0, JSON.stringify(share), share.deadline + KEEP_AFTER_DEADLINE_MS);
     if (!saved) throw screenShareUnavailable();
   }
@@ -132,6 +159,17 @@ export class ScreenShareStore {
       await pause(Math.random() * Math.min(50, 5 * (tries + 1)));
     }
     throw screenShareUnavailable();
+  }
+
+  /** The list of shares to look at, so one ends on time with nobody asking. */
+  async lookAt(shareId: string, at: number, sooner = false): Promise<void> {
+    await this.backend.schedule(lookKey(), shareId, at, sooner);
+  }
+  async forget(shareId: string): Promise<void> {
+    await this.backend.unschedule(lookKey(), shareId);
+  }
+  async due(now: number): Promise<string[]> {
+    return this.backend.due(lookKey(), now, 100);
   }
 
   replaceForTeacher(share: ScreenShare): Promise<string | null> {

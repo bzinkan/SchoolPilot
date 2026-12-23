@@ -5,6 +5,7 @@ import { ScreenShareService } from "../src/services/classpilotScreenShare.js";
 import {
   openTabAddressForStudent, openTabAddressMatches, screenSharePageUrl, withoutStudentLink,
 } from "../src/services/classpilotScreenShareLink.js";
+import { publicClasspilotCommand } from "../src/services/classpilotCommandPublic.js";
 import { memoryScreenShareBackend, ScreenShareStore } from "../src/services/classpilotScreenShareStore.js";
 import { cloudflareRealtime, VideoServiceError, type ScreenShareVideo } from "../src/services/cloudflareRealtime.js";
 
@@ -26,6 +27,8 @@ class PretendVideo implements ScreenShareVideo {
   ice = new Set<string>();
   failCloses = 0;
   refuseCloses = 0;
+  /** What the service says of one connection until told otherwise. */
+  says = new Map<string, VideoServiceError>();
   beforePull = async () => {};
   beforePublish = async () => {};
   async newSession() { this.sessions += 1; return `video-${this.sessions}`; }
@@ -37,9 +40,16 @@ class PretendVideo implements ScreenShareVideo {
   }
   async answer() {}
   async close(sessionId: string, mid: string) {
+    const said = this.says.get(sessionId);
+    if (said) throw said;
     if (this.failCloses > 0) { this.failCloses -= 1; throw new VideoServiceError("busy", 503); }
     if (this.refuseCloses > 0) { this.refuseCloses -= 1; throw new VideoServiceError("not closed", 200, "close_track_error"); }
     if (!this.open.delete(`${sessionId}/${mid}`)) throw new VideoServiceError("gone", 200, "close_track_error");
+  }
+  async isClosed(sessionId: string) {
+    const said = this.says.get(sessionId);
+    if (said) throw said;
+    return ![...this.open].some((name) => name.startsWith(`${sessionId}/`));
   }
   async iceServers() {
     const username = `ice-${this.ice.size + 1}-${Math.random()}`;
@@ -51,7 +61,11 @@ class PretendVideo implements ScreenShareVideo {
 
 class AlwaysOn extends ScreenShareService {
   on = true;
+  protected override readonly betweenTriesMs = 0;
   protected override schoolIsOn() { return this.on; }
+  override connect(ticket: unknown, mayWatch: Parameters<ScreenShareService["connect"]>[1] = async () => true) {
+    return super.connect(ticket, mayWatch);
+  }
 }
 
 /** Cut-offs run on after an answer. Most tests ask what is open once they are done. */
@@ -277,6 +291,92 @@ describe("share my screen: how it ends", () => {
     assert.equal((await store.read(shareId))!.cuts.length, 0);
   });
 
+  it("ends within 45 seconds of the teacher's last word, with nobody asking", async () => {
+    const shareId = await liveShare();
+    await watching(shareId, 1);
+    // Two API tasks look every two seconds. No page sends anything.
+    const tasks = [service, settling(new AlwaysOn(store, video, () => now, () => {}))];
+    const from = now;
+    while ((await store.read(shareId))!.state !== "ended" && now - from < 60_000) {
+      now += 1_000;
+      if ((now - from) % 2_000 === 0) await Promise.all(tasks.map((task) => task.lookAtDue()));
+    }
+    assert.equal((await store.read(shareId))!.endedBecause, "teacher_left");
+    assert.ok(now - from > 40_000 && now - from <= 45_000, `ended after ${now - from} ms`);
+    nothingLeft();
+    now += 60_000;
+    await service.lookAtDue();
+    assert.deepEqual(await store.due(now + 86_400_000), [], "a share that is over is looked at no more");
+  });
+
+  it("goes on for as long as the teacher's page is heard from", async () => {
+    const shareId = await liveShare();
+    const { ticket } = await watching(shareId, 1);
+    for (let second = 0; second < 300; second += 5) {
+      now += 5_000;
+      await service.lookAtDue();
+      await service.heartbeat(teacher, shareId, everyone);
+      assert.deepEqual(await service.report(ticket, { playing: true, bytes: second }), { connected: true });
+    }
+    assert.equal((await store.read(shareId))!.state, "live");
+  });
+
+  it("is not brought back by a late word from the teacher", async () => {
+    const late: ((shareId: string) => Promise<unknown>)[] = [
+      (shareId) => service.heartbeat(teacher, shareId, everyone),
+      (shareId) => service.heartbeat(teacher, shareId, async () => null),
+      (shareId) => service.goLive(teacher, shareId),
+      (shareId) => service.invite(teacher, shareId, [student(2)]),
+    ];
+    for (const ask of late) {
+      const shareId = await liveShare();
+      const { ticket } = await watching(shareId, 1);
+      now += SCREEN_SHARE_LIMITS.teacherSilenceMs + 1;
+      await ask(shareId).catch(refused(410));
+      await service.lookAtDue();
+      assert.equal((await store.read(shareId))!.endedBecause, "teacher_left");
+      await assert.rejects(service.connect(ticket), refused(410));
+      nothingLeft();
+    }
+  });
+
+  it("gives a slow start its time, and does not keep one that never finished", async () => {
+    const { shareId } = await service.start({ ...teacher, teachingSessionId: "class" });
+    now += 80_000;
+    await service.lookAtDue();
+    await service.publish(teacher, shareId, OFFER, "0");
+    now += 80_000;
+    await service.lookAtDue();
+    assert.equal((await store.read(shareId))!.state, "starting");
+    now += 11_000;
+    await service.lookAtDue();
+    assert.equal((await store.read(shareId))!.endedBecause, "teacher_left");
+    nothingLeft();
+  });
+
+  it("repeats a cut-off the video service did not confirm, with nobody asking", async () => {
+    const shareId = await liveShare();
+    await watching(shareId, 1);
+    video.failCloses = 9;
+    await service.stop(teacher, shareId);
+    assert.equal(video.open.size, 2);
+    for (let second = 0; second < 40; second += 2) { now += 2_000; await service.lookAtDue(); }
+    nothingLeft();
+    assert.equal((await store.read(shareId))!.cuts.length, 0);
+  });
+
+  it("looks after the other shares when one cannot be read", async () => {
+    const broken = await liveShare(), fine = await liveShare({ ...teacher, teacherId: "other" });
+    const read = store.update.bind(store);
+    store.update = (async (shareId: string, rule: never) => {
+      if (shareId === broken) throw new Error("unreadable");
+      return read(shareId, rule);
+    }) as typeof store.update;
+    now += SCREEN_SHARE_LIMITS.teacherSilenceMs + 1;
+    await assert.rejects(service.lookAtDue(), /unreadable/);
+    assert.equal((await store.read(fine))!.state, "ended");
+  });
+
   it("ends with the class, the time limit and a teacher who is gone", async () => {
     const byClass = await liveShare();
     await watching(byClass, 1);
@@ -312,6 +412,16 @@ describe("share my screen: how it ends", () => {
     service.on = false;
     await assert.rejects(service.report(ticket, { playing: true, bytes: 5 }), refused(410));
     nothingLeft();
+
+    service.on = true;
+    const unwatched = await liveShare();
+    service.on = false;
+    now += SCREEN_SHARE_LIMITS.teacherSilenceMs - 1_000;
+    await service.heartbeat(teacher, unwatched, everyone);
+    now += 2_000;
+    await service.lookAtDue();
+    assert.equal((await store.read(unwatched))!.endedBecause, "stopped");
+    nothingLeft();
   });
 
   it("closes a picture that arrives after Stop", async () => {
@@ -330,7 +440,115 @@ describe("share my screen: how it ends", () => {
   });
 });
 
+describe("share my screen: a student who may no longer watch", () => {
+  const without = async () => new Set(["student-2"]);
+  /** The connection this student's picture comes through. */
+  const theirs = async (shareId: string) => (await store.read(shareId))!.viewers[0]!.connection!.sessionId;
+
+  it("is asked about twice, and stops the whole share when it is still not certain", async () => {
+    const shareId = await liveShare();
+    const gone = await watching(shareId, 1), stays = await watching(shareId, 2);
+    // Both times it says it could not close the picture, and its own list shows it open.
+    video.refuseCloses = 2;
+    await service.heartbeat(teacher, shareId, without);
+    const status = await service.heartbeat(teacher, shareId, without);
+    assert.deepEqual([status.state, status.endedBecause], ["ended", "removal_unconfirmed"]);
+    for (const { ticket } of [gone, stays]) await assert.rejects(service.connect(ticket), refused(410));
+    now += 5_000;
+    await service.lookAtDue();
+    assert.deepEqual([...video.open], []);
+    assert.equal((await store.read(shareId))!.cuts.length, 0);
+  });
+
+  it("also stops it when the video service does not answer at all", async () => {
+    const shareId = await liveShare();
+    await watching(shareId, 1);
+    await watching(shareId, 2);
+    video.says.set(await theirs(shareId), new VideoServiceError("no answer"));
+    await service.heartbeat(teacher, shareId, without);
+    assert.equal((await store.read(shareId))!.endedBecause, "removal_unconfirmed");
+    assert.equal(video.open.size, 1, "the teacher's own picture and everyone else's are closed");
+    video.says.clear();
+    now += 5_000;
+    await service.lookAtDue();
+    assert.equal(video.open.size, 0);
+  });
+
+  it("leaves the rest watching when a second try or the service's own list settles it", async () => {
+    const shareId = await liveShare();
+    await watching(shareId, 1);
+    await watching(shareId, 2);
+    video.refuseCloses = 1;
+    assert.deepEqual(await statuses(shareId, without), { "student-2": "watching" });
+    assert.deepEqual([(await store.read(shareId))!.state, (await store.read(shareId))!.cuts.length, video.open.size], ["live", 0, 2]);
+  });
+
+  it("does not stop the class for a page that has already gone, but looks once more", async () => {
+    const shareId = await liveShare();
+    await watching(shareId, 1);
+    await watching(shareId, 2);
+    const connection = await theirs(shareId);
+    video.says.set(connection, new VideoServiceError("disconnected", 410, "session_error"));
+    await service.heartbeat(teacher, shareId, without);
+    assert.equal((await store.read(shareId))!.state, "live");
+    // Its network comes back on the same connection before the second look.
+    video.says.clear();
+    for (let second = 0; second < 32; second += 2) { now += 2_000; await service.heartbeat(teacher, shareId, without); await service.lookAtDue(); }
+    assert.equal([...video.open].some((name) => name.startsWith(connection)), false);
+    assert.equal((await store.read(shareId))!.cuts.length, 0);
+  });
+
+  it("keeps after a page that had not finished connecting", async () => {
+    const shareId = await liveShare();
+    await watching(shareId, 1);
+    await watching(shareId, 2);
+    const connection = await theirs(shareId);
+    video.says.set(connection, new VideoServiceError("not ready", 425, "session_error"));
+    for (let turn = 0; turn < 40; turn += 1) { await service.heartbeat(teacher, shareId, without); now += 2_000; await service.lookAtDue(); }
+    assert.equal((await store.read(shareId))!.state, "live");
+    video.says.clear();
+    for (let turn = 0; turn < 6; turn += 1) { now += 2_000; await service.heartbeat(teacher, shareId, without); await service.lookAtDue(); }
+    assert.equal([...video.open].some((name) => name.startsWith(connection)), false);
+  });
+
+  it("does not stop the class over an older connection of a student who may still watch", async () => {
+    const shareId = await liveShare();
+    const { ticket } = await watching(shareId, 1);
+    video.says.set(await theirs(shareId), new VideoServiceError("no answer"));
+    const { attempt } = await service.connect(ticket);
+    await service.answer(ticket, attempt, WATCH_ONLY);
+    assert.deepEqual([(await store.read(shareId))!.state, (await store.read(shareId))!.cuts.length], ["live", 1]);
+    // Once that student is out, the older one has to be certain too. The newer closes at once.
+    now += 5_000;
+    await service.heartbeat(teacher, shareId, async () => new Set());
+    assert.equal((await store.read(shareId))!.endedBecause, "removal_unconfirmed");
+  });
+
+  it("gets no picture when the page connects again after a sign-out", async () => {
+    const shareId = await liveShare();
+    const { ticket } = await watching(shareId, 1);
+    await watching(shareId, 2);
+    const asked: unknown[] = [];
+    await assert.rejects(service.connect(ticket, async (share, viewer) => {
+      asked.push([share.schoolId, share.teachingSessionId, viewer.studentId, viewer.studentSessionId]); return false;
+    }), refused(403));
+    assert.deepEqual(asked, [["school", "class", "student-1", "session-1"]]);
+    assert.deepEqual(await statuses(shareId), { "student-2": "watching" });
+    assert.equal(video.open.size, 2);
+  });
+});
+
 describe("share my screen: a Chromebook that sleeps", () => {
+  it("is sent a new link once it has gone quiet", async () => {
+    const shareId = await liveShare();
+    await watching(shareId, 1);
+    assert.deepEqual(await service.invite(teacher, shareId, [student(1)]), []);
+    now += 16_000;
+    assert.deepEqual(await statuses(shareId), { "student-1": "left" });
+    assert.equal((await service.invite(teacher, shareId, [student(1)])).length, 1);
+    assert.equal(video.open.size, 1);
+  });
+
   it("lets go of a silent page, and takes it back when it wakes", async () => {
     const shareId = await liveShare();
     const { ticket } = await watching(shareId, 1);
@@ -449,9 +667,45 @@ describe("share my screen: what a Chromebook reports back", () => {
       assert.equal(withoutStudentLink(other), other);
     }
   });
+
+  it("loses it wherever it is inside an answer, and nothing else changes", () => {
+    const mine = screenSharePageUrl(), link = `${mine}#${"1".repeat(8)}-0000-4000-8000-${"0".repeat(12)}.${"b".repeat(43)}`;
+    const answer = { openedUrl: link, tabs: [{ url: link, title: "Screen" }, "https://example.test/#part"], error: `Could not open ${link}: closed`,
+      blockedPage: `https://example.test/blocked?from=${encodeURIComponent(link)}&reason=focus`, code: 7, none: null };
+    const kept = withoutStudentLink(answer);
+    assert.equal(JSON.stringify(kept).includes("b".repeat(43)), false);
+    assert.deepEqual(kept, { openedUrl: mine, tabs: [{ url: mine, title: "Screen" }, "https://example.test/#part"], error: `Could not open ${mine}: closed`,
+      blockedPage: `https://example.test/blocked?from=${encodeURIComponent(mine)}&reason=focus`, code: 7, none: null });
+    assert.equal(answer.openedUrl, link, "the original is left alone");
+    const other = { openedUrl: "https://example.test/#part" };
+    assert.equal(withoutStudentLink(other), other);
+  });
+
+  it("never reaches staff, even from an answer saved some other way", () => {
+    const link = `${screenSharePageUrl()}#${"1".repeat(8)}-0000-4000-8000-${"0".repeat(12)}.${"b".repeat(43)}`;
+    const shown = publicClasspilotCommand({ commandType: "open-tab", commandPayload: { url: screenSharePageUrl() },
+      targets: [{ studentId: "student-1", status: "succeeded", result: { openedUrl: link }, errorMessage: link }] });
+    assert.equal(JSON.stringify(shown).includes("b".repeat(43)), false);
+    assert.equal(shown.targets[0].studentId, "student-1");
+  });
 });
 
 describe("share my screen: the video service", () => {
+  it("counts a picture as closed only from the service's own list", async () => {
+    const asks: string[] = [];
+    const says = (status: number, body: unknown) => cloudflareRealtime(settings, { base: "https://video.example.test/v1",
+      fetchImpl: async (url, init) => { asks.push(`${init?.method} ${String(url)}`); return reply(status, body); } });
+    assert.equal(await says(200, { tracks: [{ mid: "0", status: "active" }] }).isClosed("one"), false);
+    assert.equal(await says(200, { tracks: [{ mid: "0" }] }).isClosed("one"), false);
+    assert.equal(await says(200, { tracks: [{ mid: "0", status: "inactive" }] }).isClosed("one"), true);
+    assert.equal(await says(200, { tracks: [] }).isClosed("one"), true);
+    assert.equal(asks[0], "GET https://video.example.test/v1/apps/app/sessions/one");
+    await assert.rejects(says(200, {}).isClosed("one"), VideoServiceError);
+    await assert.rejects(says(410, { errorCode: "session_error" }).isClosed("one"), refused(410));
+    // Its real answer both for a closed picture and for one it could not find.
+    await assert.rejects(says(200, { tracks: [{ mid: "0", errorCode: "close_track_error" }] }).close("one", "0"), VideoServiceError);
+  });
+
   const settings = { appId: "app", appSecret: "app-secret", turnKeyId: "key", turnKeySecret: "turn-secret" };
   const reply = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
 

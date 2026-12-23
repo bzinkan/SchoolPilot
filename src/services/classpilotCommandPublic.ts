@@ -1,6 +1,7 @@
 import { classpilotCommandDeliveryPolicy } from "./classpilotCommandDelivery.js";
 import { readFocusOpenIntent } from "./classpilotFocus.js";
 import { controlRetryEligible } from "./classpilotControlRetry.js";
+import { withoutStudentLink } from "./classpilotScreenShareLink.js";
 
 const protectedFocusKeys = new Set(["focusAssignmentV1", "focusOpenIntentV1", "focusStatusV1", "focusExactAuthorityV1", "focusCleanupV1", "classroomAccessV1", "classroomMaterials"]);
 
@@ -49,7 +50,8 @@ function stripInternalTargetIdentifiers(value: unknown): unknown {
 export function publicClasspilotCommand(command: any, actorId?: string): Record<string, any> {
   const safe = stripInternalTargetIdentifiers(command);
   if (!safe || typeof safe !== "object" || Array.isArray(safe)) return {};
-  const result = safe as Record<string, any>;
+  const record = safe as Record<string, any>;
+  const result = record.commandType === "open-tab" ? withoutStudentLink(record) : record;
   if (typeof result.commandType === "string") {
     if (Array.isArray(result.targets)) {
       const now = Date.now();

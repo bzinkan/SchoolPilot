@@ -1,4 +1,5 @@
 import { isClasspilotTodayScheduleEnabled } from "../config/classpilotTodaySchedule.js";
+import { withoutStudentLink } from "./classpilotScreenShareLink.js";
 import { getWindowsReportObservations, getWindowsReportSessions, type WindowsReportContext } from "./classpilotWindowsReporting.js";
 import { withHeartbeatPreparedReadTransaction, trackHeartbeatPreparedReadTask, sealHeartbeatPreparedReads,
   assertHeartbeatPreparedReadsSettled, readHeartbeatSession, readHeartbeatControl, readHeartbeatCandidate, readHeartbeatScreenshotEvidenceIfOwned,
@@ -23093,6 +23094,8 @@ export type ClasspilotCommandAckOptions = {
 export async function persistClasspilotCommandTargetAck(
   options: ClasspilotCommandAckOptions
 ): Promise<ClasspilotCommandAckPersistenceResult> {
+  // Every way an answer arrives ends here, and staff can read what is kept.
+  options = { ...options, result: withoutStudentLink(options.result), errorMessage: withoutStudentLink(options.errorMessage) };
   const now = options.now || new Date();
   return db.transaction(async (tx) => {
     const transactionDb = tx as unknown as typeof db;
