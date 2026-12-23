@@ -1,5 +1,6 @@
 import type { HeartbeatTrackingSettings } from "./storage.js";
 import type { RequestHandler } from "express";
+import { withoutStudentLink } from "./classpilotScreenShareLink.js";
 import { datePlusDays, dateWeekday, isSchedulingInstructionalDate } from "./classpilotSchedulingRules.js";
 
 export const CLASSPILOT_SAFETY_ONLY_CAPABILITY = "afterHoursSafetyOnlyV1";
@@ -108,7 +109,7 @@ export const requireClasspilotFullMonitoring: RequestHandler = async (_req, res,
 export function classpilotSafetyObservation(body: Record<string, unknown>) {
   if (typeof body.activeTabUrl !== "string" || body.activeTabUrl.length > 8_192) return null;
   try {
-    const url = new URL(body.activeTabUrl);
+    const url = new URL(withoutStudentLink(body.activeTabUrl));
     if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) return null;
     return {
       url: url.href,

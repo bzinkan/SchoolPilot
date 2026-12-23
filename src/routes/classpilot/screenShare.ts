@@ -184,7 +184,9 @@ router.post("/screen-share/watch/open", refusedLimiter, watchLimiter, endpoint(a
 }));
 router.post("/screen-share/watch/connect", refusedLimiter, watchLimiter, endpoint(async (req) => {
   nothing.parse(req.body);
-  return screenShareService().connect(ticketOf(req));
+  return screenShareService().connect(ticketOf(req), ({ schoolId, teachingSessionId }, viewer) =>
+    runWithTenantContext({ schoolId }, async () =>
+      (await stillInClass(schoolId, teachingSessionId, [viewer])).has(viewer.studentId)));
 }));
 router.post("/screen-share/watch/answer", refusedLimiter, watchLimiter, endpoint(async (req) => {
   const body = z.object({ attempt: z.number().int().positive(), answerSdp: sdp }).strict().parse(req.body);

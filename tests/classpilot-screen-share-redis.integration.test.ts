@@ -40,9 +40,20 @@ it("a class reporting at once from two API tasks loses nothing, and a share expi
     const totals = await Promise.all(Array.from({ length: 10 }, (_, n) => tasks[n % 2]!.addUsage("school", 1_000, now)));
     assert.equal(Math.max(...totals), 10_000);
 
+    // The one list of shares to look at stays, and each name leaves it when its share is over.
     for (const key of await clients[0]!.keys(`${process.env.REDIS_PREFIX}:*`)) {
-      assert.ok(await clients[0]!.pTTL(key) > 0, `${key} never expires`);
+      if (!key.endsWith(":look")) assert.ok(await clients[0]!.pTTL(key) > 0, `${key} never expires`);
     }
+    const due = now + 42_001;
+    assert.deepEqual(await tasks[1]!.due(due - 1), []);
+    assert.deepEqual(await tasks[1]!.due(due), [share.id]);
+    await tasks[0]!.lookAt(share.id, now + 5_000, true);
+    await tasks[1]!.lookAt(share.id, now + 9_000, true);
+    assert.deepEqual(await tasks[1]!.due(now + 5_000), [share.id], "a later time never puts off a sooner one");
+    await tasks[1]!.lookAt(share.id, now + 9_000);
+    assert.deepEqual(await tasks[0]!.due(now + 5_000), []);
+    await tasks[0]!.forget(share.id);
+    assert.deepEqual(await tasks[1]!.due(now + 9_000), []);
     await assert.rejects(tasks[0]!.update("not-there", () => {}), { status: 410 });
     await clients[1]!.quit();
     await assert.rejects(tasks[1]!.read(share.id), { status: 503 });

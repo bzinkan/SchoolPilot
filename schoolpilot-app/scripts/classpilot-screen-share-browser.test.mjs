@@ -18,9 +18,9 @@ import{queryClient}from'/src/lib/queryClient.js';import{snapshotCommandRecipient
 import ScreenShareProvider from'/src/products/classpilot/screenShare/ScreenShareProvider.jsx';import ScreenShareButton from'/src/products/classpilot/components/ScreenShareButton.jsx';import'/src/index.css';
 import{finishBeforeSignOut}from'/src/lib/beforeSignOut.js';window.signOut=finishBeforeSignOut;
 const students=[{studentId:'a',studentName:'Alex Example'},{studentId:'b',studentName:'Blair Example',flightPathActive:true},{studentId:'c',studentName:'Casey Example'}];
-function Harness(){const[page,setPage]=useState('class'),[viewer,setViewer]=useState('teacher-a');window.goTo=setPage;window.signInAs=setViewer;
+function Harness(){const[page,setPage]=useState('class'),[viewer,setViewer]=useState('teacher-a'),[school,setSchool]=useState('school-a');window.goTo=setPage;window.signInAs=setViewer;window.changeSchool=setSchool;React.useEffect(()=>{document.body.dataset.school=school},[school]);
 window.available??=['a','b','c'];window.chosen??=['a','b'];
-return React.createElement(QueryClientProvider,{client:queryClient},React.createElement(ScreenShareProvider,{viewerId:viewer},page==='class'
+return React.createElement(QueryClientProvider,{client:queryClient},React.createElement(ScreenShareProvider,{viewerId:viewer,schoolId:school},page==='class'
 ?React.createElement(ScreenShareButton,{schoolId:'school-a',viewerId:viewer,teachingSessionId:'session-a',className:'Period 1',students,disabled:false,assertCurrent(){},
 captureRecipients:()=>snapshotCommandRecipients({target:{targetStudentIds:window.chosen},students,label:'Whole class'}),availableRecipientIds:()=>window.available})
 :React.createElement('p',null,'Another page')))}
@@ -61,6 +61,7 @@ function pretend() {
   if (navigator.mediaDevices) navigator.mediaDevices.getDisplayMedia = async (options) => {
     window.asked = options;
     if (window.refuse) throw new DOMException('No', 'NotAllowedError');
+    if (window.choosing) await window.choosing;
     window.shared = window.drawing();
     if (window.stopAtOnce) for (const track of window.shared.getTracks()) track.stop();
     return window.shared;
@@ -107,7 +108,9 @@ async function teacher(options = {}) {
   const now = { watching: {}, state: 'live', ...options };
   const room = await open('/__screen_share', async ({ step, body }, page) => {
     if (step.endsWith('/rollout')) return { enabled: now.enabled !== false, limits: { students: 50, minutes: 60 } };
-    if (now[step.split('/').at(-1)]) return now[step.split('/').at(-1)];
+    const special = now[step.split('/').at(-1)];
+    if (typeof special === 'function') return special(body);
+    if (special) return special;
     if (step === '/classpilot/screen-shares') return { shareId: 'share-a', iceServers: [], secondsLeft: 3600 };
     if (step.endsWith('/publish')) return { answerSdp: await page.evaluate((sdp) => window.service.receive(sdp), body.offerSdp) };
     if (step.endsWith('/students')) return { students: body.studentIds.map((studentId) => ({ studentId, status: 'sent' })) };
@@ -241,6 +244,20 @@ test("Chrome's own stop, the server's end and a sign-out all stop the capture", 
     await page.evaluate(() => window.signInAs('teacher-b'));
     await page.getByTestId('screen-share-bar').waitFor({ state: 'hidden', ...WAIT });
     assert.equal(await sharing(), false);
+
+    await share();
+    await page.getByTestId('screen-share-bar').waitFor(WAIT);
+    const stops = asked('/stop').length;
+    await page.evaluate(() => window.changeSchool('school-b'));
+    await page.getByTestId('screen-share-bar').waitFor({ state: 'hidden', ...WAIT });
+    assert.equal(await sharing(), false);
+    assert.equal(asked('/stop').length, stops + 1);
+    assert.equal(asked('/stop').at(-1).headers['x-school-id'], 'school-a', 'the school it was shared in is told');
+
+    now.because = 'removal_unconfirmed'; now.state = 'ended';
+    await share();
+    await page.getByText('Sharing stopped for everyone. A student who should no longer see your screen').waitFor(WAIT);
+    assert.equal(await sharing(), false);
   } finally { await close(); }
 });
 
@@ -303,9 +320,70 @@ test('a teacher page the server cannot hear lets go before the server gives up o
     now.heartbeat = 'drop';
     await page.clock.runFor(30_000);
     assert.equal(await sharing(), true);
-    for (let turn = 0; turn < 4; turn += 1) { await page.clock.runFor(5_000); await new Promise((resolve) => setTimeout(resolve, 100)); }
+    for (let turn = 0; turn < 2; turn += 1) { await page.clock.runFor(5_000); await new Promise((resolve) => setTimeout(resolve, 100)); }
+    await page.clock.runFor(1_000);
     await page.getByText('The connection was lost, so sharing stopped.').waitFor(WAIT);
     assert.equal(await sharing(), false);
+  } finally { await close(); }
+});
+
+test('the teacher sees every student who is watching, whatever happened to the replies', async () => {
+  const { page, share, now, close } = await teacher();
+  const count = page.getByTestId('screen-share-count');
+  try {
+    await page.evaluate(() => { window.chosen = ['a']; });
+    now.watching = { a: 'watching' };
+    await share();
+    await count.getByText('1 of 1 watching').waitFor(WAIT);
+
+    // It reaches the second student, and the reply is lost on the way back.
+    now.students = () => { now.watching = { a: 'watching', c: 'watching' }; return 'drop'; };
+    await page.evaluate(() => { window.chosen = ['c']; });
+    await page.getByTestId('button-share-screen').click();
+    await page.getByRole('button', { name: 'Show them my screen' }).click();
+    await page.getByRole('alert').getByText('That may not have reached every student.').waitFor(WAIT);
+    await count.getByText('2 of 2 watching').waitFor(WAIT);
+    await page.getByRole('button', { name: 'Cancel' }).click();
+
+    // Told that sending again was not possible, the student is still watching the first link.
+    now.watching = { a: 'watching', c: 'left' };
+    await count.getByText('1 of 2 watching').waitFor(WAIT);
+    now.students = { students: [{ studentId: 'c', status: 'unavailable', reason: 'Offline' }] };
+    await page.getByRole('button', { name: 'Who is not?' }).click();
+    await page.getByRole('button', { name: 'Send again to 1 student' }).click();
+    const list = page.getByLabel('Students who are not watching');
+    await list.getByText('Offline').waitFor(WAIT);
+    assert.equal(await list.locator('li').innerText(), 'Casey Example\nOffline');
+    now.watching = { a: 'watching', c: 'watching' };
+    await count.getByText('2 of 2 watching').waitFor(WAIT);
+  } finally { await close(); }
+});
+
+test('Stop works while the screen is still being set up, and a late choice shares nothing', async () => {
+  const { page, asked, share, sharing, now, close } = await teacher();
+  try {
+    let answer;
+    now.publish = () => new Promise((resolve) => { answer = resolve; });
+    await share();
+    await page.getByTestId('screen-share-starting').waitFor(WAIT);
+    await page.getByRole('dialog').getByRole('button', { name: 'Stop sharing' }).click();
+    assert.equal(await sharing(), false);
+    assert.equal(asked('/stop').length, 1);
+    await page.getByRole('alert').getByText('Sharing was stopped.').waitFor(WAIT);
+    answer({ status: 410, json: {} });
+    delete now.publish;
+    await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+
+    // Chrome's window is still open when the teacher changes school.
+    const before = asked('/screen-shares').length;
+    await page.evaluate(() => { window.shared = null; window.choosing = new Promise((resolve) => { window.choose = resolve; }); });
+    await share();
+    await page.evaluate(() => { window.changeSchool('school-b'); });
+    await page.waitForFunction(() => document.body.dataset.school === 'school-b');
+    await page.evaluate(() => window.choose());
+    await page.getByRole('alert').getByText('Nothing was shared.').waitFor(WAIT);
+    assert.equal(await sharing(), false);
+    assert.equal(asked('/screen-shares').length, before);
   } finally { await close(); }
 });
 

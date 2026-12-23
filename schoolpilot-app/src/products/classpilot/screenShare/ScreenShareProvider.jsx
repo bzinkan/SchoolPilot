@@ -9,15 +9,15 @@ import { ScreenShareContext } from './useScreenShare';
 
 // Mounted above the pages: a teacher can move round ClassPilot while sharing,
 // and the bar with Stop is always on the screen.
-export default function ScreenShareProvider({ viewerId, children }) {
+export default function ScreenShareProvider({ viewerId, schoolId, children }) {
   const [teacher] = useState(() => createTeacherShare(apiRequest, postAsPageCloses));
   const share = useSyncExternalStore(teacher.subscribe, teacher.getState);
   const sharing = share.status === 'starting' || share.status === 'live';
 
-  // Signing out, or signing in as someone else, ends it. The server hears of it
-  // first, while the sign-in still works, so no student keeps the last picture.
+  // Signing out, signing in as someone else or changing school ends it. The server
+  // hears of it first, while the sign-in still works, so no student keeps the picture.
   useEffect(() => beforeSignOut(teacher.stop), [teacher]);
-  useEffect(() => () => { void teacher.stop(); }, [teacher, viewerId]);
+  useEffect(() => () => { void teacher.stop(); }, [teacher, viewerId, schoolId]);
   useEffect(() => {
     if (!sharing) return undefined;
     const ask = (event) => { event.preventDefault(); };
@@ -29,6 +29,10 @@ export default function ScreenShareProvider({ viewerId, children }) {
   const value = useMemo(() => ({ share, start: teacher.start, show: teacher.show, stop: teacher.stop, dismiss: teacher.dismiss }), [share, teacher]);
   return <ScreenShareContext.Provider value={value}>
     {children}
+    {share.status === 'starting' && <div role="status" data-testid="screen-share-starting" className={`${BAR} border-red-600`}>
+      <p className="flex items-center gap-2 text-sm font-medium"><MonitorUp className="h-4 w-4 text-red-600" aria-hidden="true" />Starting to share your screen…</p>
+      <Button size="sm" className="bg-red-700 text-white hover:bg-red-800" onClick={teacher.stop}>Stop sharing</Button>
+    </div>}
     {share.status === 'live' && <ScreenShareBar share={share} teacher={teacher} />}
     {share.status === 'ended' && <div role="status" data-testid="screen-share-ended" className={`${BAR} border-border`}>
       <p className="text-sm font-medium">{share.message}</p>

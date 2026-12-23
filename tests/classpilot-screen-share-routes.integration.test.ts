@@ -52,6 +52,7 @@ async function startVideoServer() {
       videoOpen.add(id!);
       return send({ sessionDescription: { sdp: "from-video-service" }, tracks: [{ mid: "0" }] });
     }
+    if (req.method === "GET") return send({ tracks: [{ mid: "0", status: videoOpen.has(req.url!.split("/").at(-1)!) ? "active" : "inactive" }] });
     if (req.url!.endsWith("/tracks/close")) { videoOpen.delete(id!); return send({ tracks: body.tracks }); }
     return send({});
   });
@@ -233,6 +234,17 @@ test("a Chromebook that reports its link before the page hides it leaves no code
   const { receipts } = ok(await send("/device/command-acks", device, { acks: [{ ackId: randomUUID(), commandId: command!.id, ackState: "completed",
     ...binding, result: { openedUrl: link, kept: "yes" } }] }));
 
+  // The ordinary way, over the live connection: here a failure that quotes the address.
+  ok(await staff(`/screen-shares/${shareId}/students`, students(1)));
+  const second = book!.opened[1]!, secondSecret = second.split("#")[1]!.slice(37);
+  const [next] = await saved(`select id from classpilot_commands where command_type = 'open-tab' and school_id = '${school.id}' order by created_at desc limit 1`);
+  const kept = await inTenant({ schoolId: school.id }, () => storage.persistClasspilotCommandTargetAck({ ...binding, commandId: next!.id as string,
+    ackState: "failed", result: { openedUrl: second, tabs: [{ url: second }] }, errorMessage: `Could not open ${second}` }));
+  assert.equal(kept.disposition, "applied");
+  const stored = JSON.stringify(await saved(`select * from classpilot_command_targets where command_id = '${next!.id}'`));
+  assert.match(stored, /Could not open https:\/\/app\.example\.test\/classpilot\/watch/);
+  for (const place of [stored, JSON.stringify(kept)]) assert.equal(place.includes(secondSecret), false);
+
   const pages = JSON.stringify(await saved(`select active_tab_url from heartbeats where school_id = '${school.id}'`));
   const answers = JSON.stringify(await saved(`select result from classpilot_command_targets where command_id = '${command!.id}'`));
   assert.ok(pages.includes(PAGE), "the page itself is still reported");
@@ -256,8 +268,23 @@ test("a student who signs out stops seeing the screen, and the rest go on", asyn
   assert.equal(await stillOpen(), before - 1);
   assert.equal((await page("report", tickets[1]!, { playing: true, bytes: 1 })).status, 403);
   ok(await page("report", tickets[0]!, { playing: true, bytes: 2000 }));
+  assert.equal(ok(await page("connect", tickets[0]!)).attempt > 1, true, "a student still signed in connects again");
+  ok(await page("report", tickets[0]!, { playing: true, bytes: 1 }));
   assert.deepEqual(byStudent(ok(await staff(`/screen-shares/${shareId}/students`, students(2))).students), ["watching", "sent", null]);
   await watch(moved.opened.at(-1)!);
+  ok(await staff(`/screen-shares/${shareId}/stop`, {}));
+});
+
+test("a page that connects again after its student signed out gets no picture", async () => {
+  const [first, second] = chromebooks;
+  const shareId = await shareScreen();
+  ok(await staff(`/screen-shares/${shareId}/students`, students(2)));
+  const tickets = [await watch(first!.opened.at(-1)!), await watch(second!.opened.at(-1)!)];
+  chromebooks.splice(1, 1, await inTenant({ schoolId: school.id }, () => chromebook(second!.studentId)));
+  chromebooks.splice(3);
+  // The teacher's page has not reported since, so only the server's own check stands in the way.
+  assert.equal((await page("connect", tickets[1]!)).status, 403);
+  assert.deepEqual(byStudent(ok(await staff(`/screen-shares/${shareId}/heartbeat`, {})).students), ["watching", null, null]);
   ok(await staff(`/screen-shares/${shareId}/stop`, {}));
 });
 
