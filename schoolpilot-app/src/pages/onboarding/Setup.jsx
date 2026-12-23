@@ -141,7 +141,9 @@ function Product({ product, app, submit }) {
   const purchased = app.paidAt || app.poAcceptedAt;
   const released = app.releaseReady?.includes(product);
   const hasStudents = app.setup.rosterCount > 0;
-  const overLimit = app.setup.rosterCount > app.quote.studentCount;
+  // Once an app is active, extra students are billed at month end instead.
+  const started = Object.keys(app.activated ?? {}).length > 0;
+  const overLimit = !started && app.setup.rosterCount > app.quote.studentCount;
   return <section className={'ob-card ob-stack ob-' + product}>
     <div className="ob-row">
       <h2>{PRODUCT_PRICING[product].label}</h2>
