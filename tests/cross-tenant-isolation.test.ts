@@ -1001,8 +1001,8 @@ describe("cross-school isolation", () => {
     await asSystem(async () => {
       for (const [school, active] of [[schoolA, 3], [schoolB, 9]] as const) {
         await db.execute(sql`
-          INSERT INTO school_seat_invoices (school_id, billing_month, seats_paid, active_students, extra_students)
-          VALUES (${school.id}, '2026-11', 1, ${active}, ${active - 1})
+          INSERT INTO school_seat_invoices (school_id, billing_month, seats_paid, active_students, covered_students, extra_students)
+          VALUES (${school.id}, '2026-11', 1, ${active}, 1, ${active - 1})
         `);
       }
     });

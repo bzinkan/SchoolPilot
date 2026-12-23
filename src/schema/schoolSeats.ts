@@ -30,12 +30,13 @@ export const schoolSeatInvoices = pgTable("school_seat_invoices", {
   activeStudents: integer("active_students").notNull(),
   planEndsAt: timestamp("plan_ends_at", { withTimezone: true }),
   products: text("products").notNull().default(""),
+  // Students already paid for or billed. The extras are priced on top of these.
+  coveredStudents: integer("covered_students").notNull(),
   extraStudents: integer("extra_students").notNull(),
   // NULL when the plan has no end date: a super admin fills it in.
   monthsLeft: integer("months_left"),
-  // Yearly cents per student, from perStudentRateDollars.
-  rateCents: integer("rate_cents"),
-  afterHoursRateCents: integer("after_hours_rate_cents"),
+  // What the extras add to the yearly price, from calculateInvoice.
+  yearlyCents: integer("yearly_cents"),
   includeAfterHours: boolean("include_after_hours").notNull().default(false),
   totalCents: integer("total_cents"),
   revision: integer("revision").notNull().default(1),
@@ -58,10 +59,9 @@ export const schoolSeatInvoices = pgTable("school_seat_invoices", {
   index("school_seat_invoices_status_idx").on(table.status, table.billingMonth),
   check("school_seat_invoices_billing_month_check", sql`${table.billingMonth} ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'`),
   check("school_seat_invoices_status_check", sql`${table.status} IN ('prepared', 'sending', 'sent', 'paid', 'discarded', 'void')`),
-  check("school_seat_invoices_amounts_check", sql`${table.extraStudents} > 0 AND ${table.revision} > 0 AND ${table.sendAttempt} >= 0
+  check("school_seat_invoices_amounts_check", sql`${table.coveredStudents} >= 0 AND ${table.extraStudents} > 0 AND ${table.revision} > 0 AND ${table.sendAttempt} >= 0
     AND (${table.monthsLeft} IS NULL OR ${table.monthsLeft} BETWEEN 1 AND 60)
-    AND (${table.rateCents} IS NULL OR ${table.rateCents} >= 0)
-    AND (${table.afterHoursRateCents} IS NULL OR ${table.afterHoursRateCents} >= 0)
+    AND (${table.yearlyCents} IS NULL OR ${table.yearlyCents} >= 0)
     AND (${table.totalCents} IS NULL OR ${table.totalCents} >= 0)
     AND (${table.amountPaidCents} IS NULL OR ${table.amountPaidCents} >= 0)`),
   check("school_seat_invoices_priced_when_sent_check", sql`${table.status} IN ('prepared', 'discarded') OR ${table.totalCents} IS NOT NULL`),

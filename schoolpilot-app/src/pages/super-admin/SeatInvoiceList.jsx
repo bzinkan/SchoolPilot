@@ -24,7 +24,7 @@ const dollars = (cents) => (cents === null ? '' : (cents / 100).toFixed(2));
 const valuesOf = (invoice) => ({
   extraStudents: String(invoice.extraStudents),
   monthsLeft: invoice.monthsLeft === null ? '' : String(invoice.monthsLeft),
-  rate: dollars(invoice.rateCents),
+  yearly: dollars(invoice.yearlyCents),
   includeAfterHours: invoice.includeAfterHours,
 });
 
@@ -39,11 +39,13 @@ function changesFrom(invoice, values) {
     if (!Number.isInteger(monthsLeft) || monthsLeft < 1 || monthsLeft > 60) return null;
     if (monthsLeft !== invoice.monthsLeft) changes.monthsLeft = monthsLeft;
   } else if (invoice.monthsLeft !== null) return null;
-  if (values.rate !== '') {
-    const rateCents = Math.round(Number(values.rate) * 100);
-    if (!(rateCents >= 1)) return null;
-    if (rateCents !== invoice.rateCents) changes.rateCents = rateCents;
-  } else if (invoice.rateCents !== null) return null;
+  if (values.yearly !== '') {
+    const yearlyCents = Math.round(Number(values.yearly) * 100);
+    if (yearlyCents !== invoice.yearlyCents) {
+      if (!(yearlyCents >= 1)) return null;
+      changes.yearlyCents = yearlyCents;
+    }
+  } else if (invoice.yearlyCents !== null) return null;
   if (values.includeAfterHours !== invoice.includeAfterHours) changes.includeAfterHours = values.includeAfterHours;
   return changes;
 }
@@ -80,6 +82,9 @@ function PreparedInvoice({ invoice, busy, run }) {
       <p className="mt-2 text-sm text-slate-600">
         {invoice.activeStudents} active students and {invoice.seatsPaid} seats paid for when this was prepared.
         {' '}{invoice.planEndsAt ? `The plan ends ${dateLabel(invoice.planEndsAt)}.` : 'This plan has no end date, so fill in the months left.'}
+        {' '}{invoice.products.length > 0
+          ? `The standard price is the yearly price for ${invoice.coveredStudents + invoice.extraStudents} students minus the yearly price for ${invoice.coveredStudents}.`
+          : 'This school has no active app, so fill in the yearly price.'}
       </p>
       {current && current.over !== invoice.extraStudents && (
         <p className="mt-1 text-sm text-amber-700">
@@ -89,13 +94,13 @@ function PreparedInvoice({ invoice, busy, run }) {
       <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
         <NumberField label="Extra students" min="1" step="1" value={values.extraStudents} onChange={set('extraStudents')} disabled={busy} />
         <NumberField label="Months left on the plan" min="1" max="60" step="1" value={values.monthsLeft} onChange={set('monthsLeft')} disabled={busy} />
-        <NumberField label="Yearly price for each student ($)" min="0.01" step="0.01" value={values.rate} onChange={set('rate')} disabled={busy} />
+        <NumberField label="Added to the yearly price ($)" min="0.01" step="0.01" value={values.yearly} onChange={set('yearly')} disabled={busy} />
       </div>
-      {invoice.afterHoursRateCents !== null && (
+      {invoice.products.length > 0 && (
         <label className="mt-3 flex items-center gap-2 text-sm text-slate-700">
           <input type="checkbox" checked={values.includeAfterHours} disabled={busy}
             onChange={(event) => set('includeAfterHours')(event.target.checked)} />
-          This school has after-hours monitoring (adds {formatCents(invoice.afterHoursRateCents)} a year for each student)
+          This school has after-hours monitoring, so price it in
         </label>
       )}
       <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-4">
@@ -103,7 +108,7 @@ function PreparedInvoice({ invoice, busy, run }) {
           {changed ? 'Save your changes to see the new total.'
             : invoice.totalCents === null ? 'No total yet.'
               : <><strong className="text-lg text-slate-900">{formatCents(invoice.totalCents)}</strong>{' '}
-                ({formatCents(invoice.totalCents / invoice.extraStudents)} for each of {invoice.extraStudents})</>}
+                ({formatCents(invoice.yearlyCents)} a year, for {invoice.monthsLeft} {invoice.monthsLeft === 1 ? 'month' : 'months'})</>}
         </p>
         <button type="button" onClick={discard} disabled={busy}
           className="px-3 py-2 border border-slate-300 rounded-lg text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50">Discard</button>
@@ -206,7 +211,7 @@ export default function SeatInvoiceList({ schoolId, onChanged }) {
     );
   }
   if (data.length === 0) {
-    return <p className="text-sm text-slate-500">None yet. One is prepared on the last day of the month for a school with more active students than paid seats.</p>;
+    return <p className="text-sm text-slate-500">None yet. One is prepared on the last day of the month when a school&apos;s extra students add to its yearly price.</p>;
   }
   const open = data.filter((invoice) => ['prepared', 'sending'].includes(invoice.status));
   const rest = data.filter((invoice) => !open.includes(invoice));

@@ -23,7 +23,7 @@ test("seat billing migration repeats safely and isolates schools under a non-own
   const schema = `seat_billing_${tag}`;
   const role = `seat_billing_rls_${tag}`;
   const schools: [string, string] = [randomUUID(), randomUUID()];
-  const insertInvoice = "INSERT INTO school_seat_invoices(school_id,billing_month,seats_paid,active_students,extra_students) VALUES($1,$2,200,212,$3)";
+  const insertInvoice = "INSERT INTO school_seat_invoices(school_id,billing_month,seats_paid,active_students,covered_students,extra_students) VALUES($1,$2,200,212,200,$3)";
   try {
     await client.query("BEGIN");
     await client.query(`CREATE SCHEMA ${schema}; SET LOCAL search_path TO ${schema}, public`);

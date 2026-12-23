@@ -11,7 +11,7 @@ import {
   MAXIMUM_INVOICE_CENTS,
   MINIMUM_INVOICE_CENTS,
   parseSeatProducts,
-  priceSeatInvoice,
+  seatInvoiceTotalCents,
 } from "./schoolSeatMath.js";
 import {
   SeatInvoiceError,
@@ -124,14 +124,14 @@ async function claimForSending(id: string, revision: number): Promise<ClaimedInv
     if (!school.billingEmail) {
       throw new SeatInvoiceError(400, "NO_BILLING_EMAIL", "Set a billing email for this school first");
     }
-    const price = priceSeatInvoice(invoice);
-    if (!price) {
+    const totalCents = seatInvoiceTotalCents(invoice);
+    if (totalCents === null) {
       throw new SeatInvoiceError(400, "NOT_PRICED", "Fill in the months left and the yearly price first");
     }
-    if (price.totalCents < MINIMUM_INVOICE_CENTS) {
+    if (totalCents < MINIMUM_INVOICE_CENTS) {
       throw new SeatInvoiceError(400, "TOTAL_TOO_SMALL", "Stripe does not collect invoices under $0.50");
     }
-    if (price.totalCents > MAXIMUM_INVOICE_CENTS) {
+    if (totalCents > MAXIMUM_INVOICE_CENTS) {
       throw new SeatInvoiceError(400, "TOTAL_TOO_LARGE", "The total is too large for one invoice");
     }
     const now = new Date();
@@ -139,7 +139,7 @@ async function claimForSending(id: string, revision: number): Promise<ClaimedInv
       .update(schoolSeatInvoices)
       .set({
         status: "sending",
-        totalCents: price.totalCents,
+        totalCents,
         sendAttempt: invoice.sendAttempt + 1,
         sendingStartedAt: now,
         revision: invoice.revision + 1,
@@ -217,32 +217,24 @@ async function createDraft(stripe: Stripe, { invoice, school }: ClaimedInvoice):
   }
 
   const products = parseSeatProducts(invoice.products);
-  const price = priceSeatInvoice(invoice)!;
-  const months = `${invoice.monthsLeft} ${invoice.monthsLeft === 1 ? "month" : "months"} left on the yearly plan`;
-  const lines = [
-    {
-      name: "seats",
+  const { coveredStudents, extraStudents, monthsLeft } = invoice;
+  const covers = products.map((product): string => PRODUCT_PRICING[product].label);
+  if (invoice.includeAfterHours) covers.push("After-hours monitoring");
+  // One amount: the difference between two yearly prices is not a price for
+  // each student.
+  await stripe.invoiceItems.create({
+    customer,
+    invoice: draftId,
+    price_data: {
       product: PRODUCT_PRICING[products[0] ?? "CLASSPILOT"].stripeProductId,
-      cents: price.seatCents,
-      description: `Extra students: ${products.map((product) => PRODUCT_PRICING[product].label).join(", ") || "SchoolPilot"} (${months})`,
+      currency: "usd",
+      unit_amount: invoice.totalCents!,
     },
-    {
-      name: "after-hours",
-      product: PRODUCT_PRICING.CLASSPILOT.stripeProductId,
-      cents: price.afterHoursCents,
-      description: `Extra students: After-hours monitoring (${months})`,
-    },
-  ];
-  for (const line of lines) {
-    if (line.cents === 0) continue;
-    await stripe.invoiceItems.create({
-      customer,
-      invoice: draftId,
-      price_data: { product: line.product, currency: "usd", unit_amount: line.cents },
-      quantity: invoice.extraStudents,
-      description: line.description,
-    }, { idempotencyKey: `${key}:${line.name}` });
-  }
+    quantity: 1,
+    description: `${extraStudents} extra ${extraStudents === 1 ? "student" : "students"}`
+      + ` (${coveredStudents + extraStudents} instead of ${coveredStudents}): ${covers.join(", ") || "SchoolPilot"},`
+      + ` ${monthsLeft} ${monthsLeft === 1 ? "month" : "months"} left on the yearly plan`,
+  }, { idempotencyKey: `${key}:extras` });
   return draftId;
 }
 

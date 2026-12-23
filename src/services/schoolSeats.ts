@@ -13,10 +13,11 @@ import {
   MONTHS_LEFT_TO_RENEWAL,
   countSeats,
   dueBillingMonth,
+  extraSeatsYearlyCents,
+  nextSeatBilling,
   parseSeatProducts,
-  priceSeatInvoice,
+  seatInvoiceTotalCents,
   wholeMonthsLeft,
-  yearlySeatRates,
   type SeatCounts,
 } from "./schoolSeatMath.js";
 
@@ -44,7 +45,7 @@ export class SeatInvoiceError extends Error {
   }
 }
 
-async function loadSeats(database: SeatDatabase, schoolId?: string): Promise<SchoolSeats[]> {
+async function loadSeats(database: SeatDatabase, now: Date, schoolId?: string): Promise<SchoolSeats[]> {
   const active = database
     .select({ schoolId: students.schoolId, count: sql<number>`count(*)::int`.as("active_count") })
     .from(students)
@@ -70,6 +71,18 @@ async function loadSeats(database: SeatDatabase, schoolId?: string): Promise<Sch
     ))
     .groupBy(schoolSeatInvoices.schoolId)
     .as("seat_invoices");
+  const licensed = database
+    .select({
+      schoolId: productLicenses.schoolId,
+      products: sql<string>`string_agg(DISTINCT ${productLicenses.product}, ',' ORDER BY ${productLicenses.product})`.as("licensed_products"),
+    })
+    .from(productLicenses)
+    .where(and(
+      eq(productLicenses.status, "active"),
+      schoolId ? eq(productLicenses.schoolId, schoolId) : undefined
+    ))
+    .groupBy(productLicenses.schoolId)
+    .as("seat_licenses");
 
   const rows = await database
     .select({
@@ -84,12 +97,14 @@ async function loadSeats(database: SeatDatabase, schoolId?: string): Promise<Sch
       activeStudents: active.count,
       extrasBilled: invoiced.billed,
       extrasPrepared: invoiced.prepared,
+      products: licensed.products,
       overSince: schoolSeatOverages.overSince,
       closedMonth: schoolSeatOverages.closedMonth,
     })
     .from(schools)
     .leftJoin(active, eq(active.schoolId, schools.id))
     .leftJoin(invoiced, eq(invoiced.schoolId, schools.id))
+    .leftJoin(licensed, eq(licensed.schoolId, schools.id))
     .leftJoin(schoolSeatOverages, eq(schoolSeatOverages.schoolId, schools.id))
     .where(and(isNull(schools.deletedAt), schoolId ? eq(schools.id, schoolId) : undefined));
 
@@ -100,6 +115,8 @@ async function loadSeats(database: SeatDatabase, schoolId?: string): Promise<Sch
       activeStudents: row.activeStudents ?? 0,
       extrasBilled: row.extrasBilled ?? 0,
       extrasPrepared: row.extrasPrepared ?? 0,
+      products: parseSeatProducts(row.products ?? ""),
+      monthsLeft: nextSeatBilling(row, now).monthsLeft,
     });
     return {
       ...counts,
@@ -116,20 +133,22 @@ async function loadSeats(database: SeatDatabase, schoolId?: string): Promise<Sch
 /**
  * The one answer to "is this school over its seats": seats paid for, active
  * students, how many over, and how many of those are already billed. Never over
- * for a school with no recorded payment.
+ * for a school with no recorded payment, or for students that add nothing to
+ * the yearly price.
  */
 export async function getSchoolSeats(
   schoolId: string,
-  database: SeatDatabase = db
+  database: SeatDatabase = db,
+  now = new Date()
 ): Promise<SchoolSeats | undefined> {
-  return (await loadSeats(database, schoolId))[0];
+  return (await loadSeats(database, now, schoolId))[0];
 }
 
 /** The same answer for every school. Needs super-admin or worker scope. */
 export async function listSchoolSeats(
   database: SeatDatabase = db
 ): Promise<Map<string, SchoolSeats>> {
-  return new Map((await loadSeats(database)).map((seats) => [seats.schoolId, seats]));
+  return new Map((await loadSeats(database, new Date())).map((seats) => [seats.schoolId, seats]));
 }
 
 /**
@@ -147,7 +166,7 @@ async function closeSeatMonth(
     // Same first lock as every payment writer, so a payment cannot change the
     // seats between the count and the invoice.
     await tx.select({ id: schools.id }).from(schools).where(eq(schools.id, schoolId)).for("update");
-    const seats = await getSchoolSeats(schoolId, tx);
+    const seats = await getSchoolSeats(schoolId, tx, now);
     if (!seats || !seats.billable || seats.over === 0 || seats.seatsPaid === null) return false;
     await tx
       .update(schoolSeatOverages)
@@ -175,19 +194,11 @@ async function closeSeatMonth(
     }
     if (monthsLeft !== null && monthsLeft <= MONTHS_LEFT_TO_RENEWAL) return false;
 
-    const licenses = await tx
-      .select({ product: productLicenses.product })
-      .from(productLicenses)
-      .where(and(eq(productLicenses.schoolId, schoolId), eq(productLicenses.status, "active")));
-    const products = parseSeatProducts(
-      [...new Set(licenses.map((license) => license.product))].sort().join(",")
-    );
-    const rates = yearlySeatRates(products, seats.activeStudents);
-    const price = priceSeatInvoice({
+    const coveredStudents = seats.activeStudents - seats.extrasToBill;
+    const yearlyCents = extraSeatsYearlyCents({
+      products: seats.products,
+      coveredStudents,
       extraStudents: seats.extrasToBill,
-      monthsLeft,
-      rateCents: rates?.rateCents ?? null,
-      afterHoursRateCents: rates?.afterHoursRateCents ?? null,
       includeAfterHours: false,
     });
     const inserted = await tx
@@ -198,12 +209,12 @@ async function closeSeatMonth(
         seatsPaid: seats.seatsPaid,
         activeStudents: seats.activeStudents,
         planEndsAt: seats.planEndsAt,
-        products: products.join(","),
+        products: seats.products.join(","),
+        coveredStudents,
         extraStudents: seats.extrasToBill,
         monthsLeft,
-        rateCents: rates?.rateCents ?? null,
-        afterHoursRateCents: rates?.afterHoursRateCents ?? null,
-        totalCents: price?.totalCents ?? null,
+        yearlyCents,
+        totalCents: seatInvoiceTotalCents({ yearlyCents, monthsLeft }),
         createdAt: now,
         updatedAt: now,
       })
@@ -229,7 +240,7 @@ export async function runSeatBillingScan(
   now = new Date()
 ): Promise<SeatBillingScan> {
   const result: SeatBillingScan = { over: 0, prepared: 0, failed: 0 };
-  for (const seats of await loadSeats(database)) {
+  for (const seats of await loadSeats(database, now)) {
     try {
       if (seats.over === 0) {
         await database.delete(schoolSeatOverages).where(eq(schoolSeatOverages.schoolId, seats.schoolId));
@@ -297,10 +308,10 @@ export function seatInvoiceView(invoice: SchoolSeatInvoice) {
     activeStudents: invoice.activeStudents,
     planEndsAt: invoice.planEndsAt,
     products: parseSeatProducts(invoice.products),
+    coveredStudents: invoice.coveredStudents,
     extraStudents: invoice.extraStudents,
     monthsLeft: invoice.monthsLeft,
-    rateCents: invoice.rateCents,
-    afterHoursRateCents: invoice.afterHoursRateCents,
+    yearlyCents: invoice.yearlyCents,
     includeAfterHours: invoice.includeAfterHours,
     totalCents: invoice.totalCents,
     revision: invoice.revision,
@@ -352,26 +363,29 @@ async function changePreparedInvoice(
 export interface SeatInvoiceChanges {
   extraStudents?: number;
   monthsLeft?: number;
-  rateCents?: number;
+  yearlyCents?: number;
   includeAfterHours?: boolean;
 }
 
+/** Changing the students or the add-on prices them again, unless a price came with it. */
 export function updateSeatInvoice(id: string, revision: number, changes: SeatInvoiceChanges) {
   return changePreparedInvoice(id, revision, (invoice) => {
-    const next = {
-      extraStudents: changes.extraStudents ?? invoice.extraStudents,
-      monthsLeft: changes.monthsLeft ?? invoice.monthsLeft,
-      rateCents: changes.rateCents ?? invoice.rateCents,
-      includeAfterHours: changes.includeAfterHours ?? invoice.includeAfterHours,
-    };
-    if (next.includeAfterHours && invoice.afterHoursRateCents === null) {
-      throw new SeatInvoiceError(400, "NO_AFTER_HOURS_RATE", "There is no after-hours price for this school");
+    const products = parseSeatProducts(invoice.products);
+    const extraStudents = changes.extraStudents ?? invoice.extraStudents;
+    const monthsLeft = changes.monthsLeft ?? invoice.monthsLeft;
+    const includeAfterHours = changes.includeAfterHours ?? invoice.includeAfterHours;
+    if (includeAfterHours && products.length === 0) {
+      throw new SeatInvoiceError(400, "NO_AFTER_HOURS_PRICE", "There is no after-hours price for this school");
     }
-    const price = priceSeatInvoice({ ...next, afterHoursRateCents: invoice.afterHoursRateCents });
-    if (price && price.totalCents > MAXIMUM_INVOICE_CENTS) {
+    const priceAgain = extraStudents !== invoice.extraStudents || includeAfterHours !== invoice.includeAfterHours;
+    const yearlyCents = changes.yearlyCents ?? (priceAgain
+      ? extraSeatsYearlyCents({ products, coveredStudents: invoice.coveredStudents, extraStudents, includeAfterHours })
+      : invoice.yearlyCents);
+    const totalCents = seatInvoiceTotalCents({ yearlyCents, monthsLeft });
+    if (totalCents !== null && totalCents > MAXIMUM_INVOICE_CENTS) {
       throw new SeatInvoiceError(400, "TOTAL_TOO_LARGE", "The total is too large for one invoice");
     }
-    return { ...next, totalCents: price?.totalCents ?? null };
+    return { extraStudents, monthsLeft, includeAfterHours, yearlyCents, totalCents };
   });
 }
 

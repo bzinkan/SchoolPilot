@@ -4,6 +4,7 @@ import { authenticate } from "../../middleware/authenticate.js";
 import { requireSuperAdmin } from "../../middleware/requireRole.js";
 import { bindTenantContext } from "../../middleware/tenantContext.js";
 import { logAudit } from "../../services/audit.js";
+import { MAXIMUM_INVOICE_CENTS } from "../../services/schoolSeatMath.js";
 import {
   SeatInvoiceError,
   discardSeatInvoice,
@@ -25,7 +26,7 @@ const revisionSchema = z.object({ revision: z.number().int().positive() }).stric
 const changesSchema = revisionSchema.extend({
   extraStudents: z.number().int().min(1).max(100_000).optional(),
   monthsLeft: z.number().int().min(1).max(60).optional(),
-  rateCents: z.number().int().min(1).max(100_000).optional(),
+  yearlyCents: z.number().int().min(1).max(MAXIMUM_INVOICE_CENTS).optional(),
   includeAfterHours: z.boolean().optional(),
 }).strict();
 

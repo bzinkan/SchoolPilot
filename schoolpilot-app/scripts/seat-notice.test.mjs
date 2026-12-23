@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { overSeatsLabel, seatNoticeText } from '../src/shared/utils/seatNotice.js';
+import { coveredSeatsLabel, overSeatsLabel, seatNoticeText } from '../src/shared/utils/seatNotice.js';
 
 const notice = (values = {}) => ({
-  seatsPaid: 200, activeStudents: 212, over: 12, invoiced: 0, beingPrepared: 0, toBill: 12,
+  seatsPaid: 200, activeStudents: 212, over: 12, invoiced: 0, beingPrepared: 0, toBill: 12, covered: 0,
   nextStep: 'billed_this_month_end', ...values,
 });
 
@@ -17,6 +17,8 @@ test('the notice gives the counts and what happens next', () => {
 test('the notice follows invoices already sent or being prepared', () => {
   assert.match(seatNoticeText(notice({ invoiced: 12, toBill: 0, nextStep: null })), /working\. An invoice for 12 extra students has been sent\.$/);
   assert.match(seatNoticeText(notice({ invoiced: 8, toBill: 4 })), /An invoice for 8 extra students has been sent\. The other 4 will be billed at the end of this month\.$/);
+  assert.match(seatNoticeText(notice({ activeStudents: 850, seatsPaid: 740, over: 60, invoiced: 60, toBill: 0, covered: 50, nextStep: null })),
+    /An invoice for 60 extra students has been sent\. Your plan already covers the other 50\.$/);
   assert.match(seatNoticeText(notice({ beingPrepared: 12, toBill: 0, nextStep: null })), /An invoice for 12 extra students is being prepared\.$/);
 });
 
@@ -30,7 +32,7 @@ test('nothing is said within the paid seats, and no notice states a price', () =
   assert.equal(seatNoticeText(null), null);
   assert.equal(seatNoticeText(notice({ over: 0 })), null);
   for (const nextStep of ['billed_this_month_end', 'billed_next_month_end', 'counted_in_renewal', 'contact', null]) {
-    assert.doesNotMatch(seatNoticeText(notice({ nextStep })), /[$]|cent|price|dollar/i);
+    assert.doesNotMatch(seatNoticeText(notice({ nextStep, covered: 5 })), /[$]|cent|price|dollar/i);
   }
 });
 
@@ -39,4 +41,7 @@ test('the super admin sees how many and since when', () => {
   assert.equal(overSeatsLabel({ over: 2, overSince: null }), '2 over');
   assert.equal(overSeatsLabel({ over: 0 }), null);
   assert.equal(overSeatsLabel(null), null);
+  assert.equal(coveredSeatsLabel({ over: 0, seatsPaid: 800, extrasAtNoCost: 50 }), '50 above 800 seats, at no extra cost');
+  assert.equal(coveredSeatsLabel({ over: 12, seatsPaid: 200, extrasAtNoCost: 0 }), null);
+  assert.equal(coveredSeatsLabel(null), null);
 });

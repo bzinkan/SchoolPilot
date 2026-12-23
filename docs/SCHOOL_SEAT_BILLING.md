@@ -5,12 +5,21 @@ A school pays yearly for a number of seats (`schools.max_licenses`). When it has
 ## Rules
 
 - `getSchoolSeats` in `src/services/schoolSeats.ts` is the one answer: seats paid for, active students, how many over, and how many extras an open invoice already covers. A school with no recorded payment (`last_payment_date`) is never over, because the default of 100 seats was never bought.
-- An extra student is charged once: the yearly price times the whole months left, rounded up, divided by 12. The rate comes from `perStudentRateDollars` in `src/config/pricing.ts`, at the school's whole active student count. There is no second price list.
-- The yearly minimum and the one-app price cap belong to the yearly order and are not applied to extras. For a school on the minimum, or a one-app school at the cap (750 to 999 students), the extras come out above what the yearly invoice would add. A super admin can change the price on the prepared invoice.
+- Extra students cost only the difference: the yearly price at the new student count, less the yearly price at the count already paid for or billed, times the whole months left, rounded up, divided by 12. Both yearly prices come from `calculateInvoice` in `src/config/pricing.ts`, which the quotes and the yearly invoice use, so the $99 yearly minimum and the one-app price cap apply. There is no second price list.
+- When the difference is $0, or less than the $0.50 Stripe can collect, the students are covered. No invoice is prepared, the school is told nothing and is not marked as over, and they do not come up again next month. If the school grows until the difference is more than that, all students beyond the paid seats are billed for that difference.
+
+  | One app, 12 months left | Yearly prices | Extras |
+  | --- | --- | --- |
+  | 800 to 850 students | $3,000 to $3,000 | $0, covered |
+  | 740 to 800 students | $2,960 to $3,000 | $40 |
+  | 10 to 20 students | $99 to $99 | $0, covered |
+  | 800 to 1,010 students | $3,000 to $3,030 | $30 |
+
+- A super admin can change the price on the prepared invoice. Changing the extra students or the after-hours box works it out again.
 - The apps on an invoice are the ones active when it is prepared. If a school has bought an app that is not live yet, check the price before sending.
 - An invoice is prepared from 6 pm on the last day of the month in the school's own timezone. A worker that was down catches up during the first five days, only for schools that were already over. A school back under its seats gets none.
 - Nothing is prepared with one month or less left on the plan, because the renewal counts those students. A plan with no end date is prepared without a price, for a super admin to fill in.
-- After-hours monitoring is a tick box on the prepared invoice, off to begin with, because the yearly invoice does not store it.
+- After-hours monitoring is a tick box on the prepared invoice, off to begin with, because the yearly invoice does not store it. A school whose apps come to a $0 difference therefore gets no invoice even if it has that add-on.
 - A sent, unpaid invoice covers its students in later months. A discarded or voided one covers nobody, so they come up again at the next month end.
 - Notices are on screen only and state no price.
 

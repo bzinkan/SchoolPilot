@@ -61,8 +61,8 @@ const auth = [authenticate, requireSuperAdmin, bindTenantContext] as const;
 
 function seatSummary(seats: SchoolSeats | undefined) {
   if (!seats) return null;
-  const { seatsPaid, activeStudents, over, overSince, extrasBilled, extrasPrepared, extrasToBill, hasRecordedPayment } = seats;
-  return { seatsPaid, activeStudents, over, overSince, extrasBilled, extrasPrepared, extrasToBill, hasRecordedPayment };
+  const { seatsPaid, activeStudents, over, overSince, extrasBilled, extrasPrepared, extrasToBill, extrasAtNoCost, hasRecordedPayment } = seats;
+  return { seatsPaid, activeStudents, over, overSince, extrasBilled, extrasPrepared, extrasToBill, extrasAtNoCost, hasRecordedPayment };
 }
 
 const TAX_CERT_BUCKET = process.env.TAX_CERT_BUCKET || "schoolpilot-documents";

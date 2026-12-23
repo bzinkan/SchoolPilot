@@ -210,7 +210,7 @@ test('Overview shortcuts and desktop/mobile themes reuse the existing scheduling
 
 test('Admin pages tell a school that is over its paid seats, and say nothing otherwise', async () => {
   const over = await open({ mode: 'overview', route: '/classpilot/admin', seatNotice: {
-    seatsPaid: 200, activeStudents: 212, over: 12, invoiced: 0, beingPrepared: 0, toBill: 12, nextStep: 'billed_this_month_end',
+    seatsPaid: 200, activeStudents: 212, over: 12, invoiced: 0, beingPrepared: 0, toBill: 12, covered: 0, nextStep: 'billed_this_month_end',
   } });
   try {
     const notice = over.page.getByTestId('seat-notice');

@@ -20,10 +20,10 @@ CREATE TABLE IF NOT EXISTS school_seat_invoices (
   active_students INTEGER NOT NULL,
   plan_ends_at TIMESTAMPTZ,
   products TEXT NOT NULL DEFAULT '',
+  covered_students INTEGER NOT NULL,
   extra_students INTEGER NOT NULL,
   months_left INTEGER,
-  rate_cents INTEGER,
-  after_hours_rate_cents INTEGER,
+  yearly_cents INTEGER,
   include_after_hours BOOLEAN NOT NULL DEFAULT false,
   total_cents INTEGER,
   revision INTEGER NOT NULL DEFAULT 1,
@@ -45,10 +45,9 @@ CREATE TABLE IF NOT EXISTS school_seat_invoices (
   CONSTRAINT school_seat_invoices_status_check
     CHECK (status IN ('prepared', 'sending', 'sent', 'paid', 'discarded', 'void')),
   CONSTRAINT school_seat_invoices_amounts_check CHECK (
-    extra_students > 0 AND revision > 0 AND send_attempt >= 0
+    covered_students >= 0 AND extra_students > 0 AND revision > 0 AND send_attempt >= 0
     AND (months_left IS NULL OR months_left BETWEEN 1 AND 60)
-    AND (rate_cents IS NULL OR rate_cents >= 0)
-    AND (after_hours_rate_cents IS NULL OR after_hours_rate_cents >= 0)
+    AND (yearly_cents IS NULL OR yearly_cents >= 0)
     AND (total_cents IS NULL OR total_cents >= 0)
     AND (amount_paid_cents IS NULL OR amount_paid_cents >= 0)
   ),

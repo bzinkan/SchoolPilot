@@ -3,7 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { ThemeToggle } from '../../components/ThemeToggle';
 import api from '../../shared/utils/api';
 import { calculateInvoicePreview, formatCents } from '../../shared/utils/pricing';
-import { overSeatsLabel } from '../../shared/utils/seatNotice';
+import { coveredSeatsLabel, overSeatsLabel } from '../../shared/utils/seatNotice';
 import SeatInvoiceList from './SeatInvoiceList';
 
 const statusColors = {
@@ -444,6 +444,9 @@ export default function SchoolDetail() {
             <p className="mt-1 text-xs font-medium text-amber-700">
               {overSeatsLabel(school.seats)} ({school.seats.seatsPaid} seats paid for)
             </p>
+          )}
+          {coveredSeatsLabel(school.seats) && (
+            <p className="mt-1 text-xs text-slate-500">{coveredSeatsLabel(school.seats)}</p>
           )}
         </div>
       </div>

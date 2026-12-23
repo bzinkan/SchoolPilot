@@ -20,6 +20,7 @@ export function seatNoticeText(notice) {
     }[notice.nextStep];
     if (next) sentences.push(next);
   }
+  if (notice.covered > 0) sentences.push(`Your plan already covers the other ${notice.covered}.`);
   return sentences.join(' ');
 }
 
@@ -30,4 +31,11 @@ export function overSeatsLabel(seats) {
     ? ` since ${new Date(seats.overSince).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}`
     : '';
   return `${seats.over} over${since}`;
+}
+
+/** Extra students that add nothing to the yearly price, for the super admin. */
+export function coveredSeatsLabel(seats) {
+  return seats?.extrasAtNoCost > 0
+    ? `${seats.extrasAtNoCost} above ${seats.seatsPaid} seats, at no extra cost`
+    : null;
 }
