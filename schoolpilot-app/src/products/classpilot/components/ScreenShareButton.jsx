@@ -13,7 +13,7 @@ const canShare = () => typeof navigator.mediaDevices?.getDisplayMedia === 'funct
 
 export default function ScreenShareButton({ schoolId, viewerId, teachingSessionId, className, students, disabled,
   assertCurrent, captureRecipients, availableRecipientIds }) {
-  const { share, start, show } = useScreenShare();
+  const { share, start, show, stop } = useScreenShare();
   const [entry, setEntry] = useState(null), [busy, setBusy] = useState(false), [notice, setNotice] = useState('');
   const rollout = useQuery({ queryKey: ['/api/classpilot/screen-shares/rollout', schoolId, viewerId], enabled: canShare(), retry: false, staleTime: 300_000,
     queryFn: ({ signal }) => apiRequest('GET', '/classpilot/screen-shares/rollout', undefined, { signal, headers: activityRequestHeaders(schoolId) }) });
@@ -66,7 +66,8 @@ export default function ScreenShareButton({ schoolId, viewerId, teachingSessionI
           {held === 1 ? '1 of these students is' : `${held} of these students are`} in Focus or a Flight Path and may not see your screen until you turn it off.</p>}
         {notice && <p role="alert" className="text-sm">{notice}</p>}
         <DialogFooter>
-          <Button variant="outline" onClick={close} disabled={busy}>Cancel</Button>
+          {share.status === 'starting' ? <Button variant="outline" onClick={stop}>Stop sharing</Button>
+            : <Button variant="outline" onClick={close} disabled={busy}>Cancel</Button>}
           <Button onClick={run} disabled={busy} data-recipient-send>{busy ? 'Starting…' : entry?.confirmIds?.length ? `Send to ${entry.confirmIds.length} available` : label}</Button>
         </DialogFooter>
       </DialogContent>

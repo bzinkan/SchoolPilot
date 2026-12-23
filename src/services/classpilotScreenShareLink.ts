@@ -17,10 +17,18 @@ export function openTabAddressForStudent(storedUrl: string, linkPart: string): s
   return `${storedUrl}#${linkPart}`;
 }
 
-/** An address as a student's Chromebook reported it, without their own part. */
-export function withoutStudentLink<T>(address: T): T | string {
-  const page = screenSharePageUrl();
-  return typeof address === "string" && address.startsWith(`${page}#`) ? page : address;
+/** The student's own part, also where the address is inside a message or another address. */
+const LINK_IN_TEXT = /(classpilot(?:\/|%2F)watch(?:\/|%2F)?)(?:#|%23)[0-9a-f-]{36}\.[A-Za-z0-9_-]+/gi;
+
+/** Anything a student's Chromebook reports, without their own part of the link. */
+export function withoutStudentLink<T>(reported: T): T {
+  if (typeof reported === "string") {
+    const page = screenSharePageUrl();
+    return (reported.startsWith(`${page}#`) ? page : reported.replace(LINK_IN_TEXT, "$1")) as T;
+  }
+  if (!reported || typeof reported !== "object") return reported;
+  const text = JSON.stringify(reported), clean = text.replace(LINK_IN_TEXT, "$1");
+  return clean === text ? reported : JSON.parse(clean) as T;
 }
 
 /** What a task may deliver for a stored open-tab command. */

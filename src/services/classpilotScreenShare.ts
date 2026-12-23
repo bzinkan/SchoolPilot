@@ -4,13 +4,14 @@
  * SchoolPilot decides who may share and who may watch, and keeps doing so while
  * the share runs. The video service carries the picture and is told no names.
  */
+import { setTimeout as pause } from "node:timers/promises";
 import {
   SCREEN_SHARE_LIMITS, isScreenShareEnabled, screenShareVideoSettings,
 } from "../config/classpilotScreenShare.js";
 import { cloudflareRealtime, VideoServiceError, type IceServer, type ScreenShareVideo } from "./cloudflareRealtime.js";
 import {
   answerOnlyReceives, beginPublish, beginWatch, connectionFor, endShare, finishPublish, finishWatch, goLive, holder,
-  invite, invited, newShare, offerIsOneScreen, readTicket, redeem, removeStudents, report, ScreenShareRefused, secondsLeft,
+  invite, invited, newShare, nextLook, offerIsOneScreen, readTicket, redeem, removeStudents, report, ScreenShareRefused, secondsLeft,
   studentViews, sweep, type Connection, type Cut, type ScreenShare, type ScreenShareEnd, type Viewer,
 } from "./classpilotScreenShareRules.js";
 import {
@@ -18,14 +19,28 @@ import {
 } from "./classpilotScreenShareStore.js";
 
 export type ShareOwner = { schoolId: string; teacherId: string };
-const CUT_TRIES = 3;
-const CUT_CLAIM_MS = 35_000; // Longer than three tries can take.
+const LOOK_EVERY_MS = 2_000;
+const CUT_TRIES = 2;
+const CUT_CLAIM_MS = 60_000; // Longer than both tries, and asking after each, can take.
 const CUT_RETRY_MS = 5_000;
+const CUT_RETRY_MOST_MS = { open: 60_000, waiting: 10_000 };
+/** A page that lost its network can find the same connection again for about this long. */
+const GONE_MS = 30_000;
+
+/**
+ * What became of a cut-off. "gone": the page has dropped off, for now.
+ * "waiting": the page has not connected yet, so nothing reaches it, but it may.
+ * "open": the picture may still be getting through.
+ */
+type CutResult = "closed" | "gone" | "waiting" | "open";
+const plainly = (error: unknown): CutResult | null => !(error instanceof VideoServiceError) ? null
+  : [404, 410].includes(error.status) ? "gone" : error.status === 425 ? "waiting" : null;
 
 const usernameOf = (servers: IceServer[]) => servers.find((server) => server.username)?.username ?? null;
 
 export class ScreenShareService {
   private readonly working = new Set<Promise<void>>();
+  protected readonly betweenTriesMs: number = 1_000;
 
   constructor(
     private readonly store: ScreenShareStore,
@@ -56,7 +71,7 @@ export class ScreenShareService {
     if (!offerIsOneScreen(offerSdp)) {
       throw new ScreenShareRefused("Only one screen can be shared.", 400, "SCREEN_SHARE_OFFER_INVALID");
     }
-    await this.change(owner, shareId, beginPublish);
+    await this.change(owner, shareId, (row) => { sweep(row, this.now()); beginPublish(row); });
     let connection: Connection | null = null;
     try {
       const sessionId = await this.askVideo(() => this.video.newSession());
@@ -96,12 +111,14 @@ export class ScreenShareService {
     const before = await this.owned(owner, shareId);
     const current = before.state === "ended" ? null : await allowed(before.viewers.filter((viewer) => !viewer.removed));
     const { share } = await this.change(owner, shareId, (row) => {
+      // Judged before it counts as heard from: a late one revives nothing.
+      sweep(row, this.now());
+      if (row.state === "ended") return;
       row.teacherSeenAt = this.now();
       if (before.state !== "ended" && current === null) return endShare(row, "class_ended");
-      sweep(row, this.now());
       // Only students this check covered: one added meanwhile waits for the next.
       const checked = new Map(before.viewers.map((viewer) => [viewer.studentId, viewer.studentSessionId]));
-      if (current && row.state !== "ended") {
+      if (current) {
         removeStudents(row, (viewer) => checked.get(viewer.studentId) !== viewer.studentSessionId || current.has(viewer.studentId));
       }
     });
@@ -142,15 +159,24 @@ export class ScreenShareService {
     }
   }
 
-  async connect(ticket: unknown) {
+  /** `mayWatch` looks the student up again, so a page that wakes up late gets no picture it should not. */
+  async connect(
+    ticket: unknown,
+    mayWatch: (share: Pick<ScreenShare, "schoolId" | "teachingSessionId">, viewer: Pick<Viewer, "studentId" | "studentSessionId">) => Promise<boolean>,
+  ) {
     const { shareId, secret } = readTicket(ticket);
-    await this.enabled(shareId);
-    const { result: { attempt, publisher } } = await this.store.update(shareId, (row) => {
+    const before = await this.enabled(shareId);
+    const allowed = await mayWatch(before, holder(before, secret));
+    const { share: current, result: begun } = await this.store.update(shareId, (row) => {
       sweep(row, this.now());
       const viewer = holder(row, secret);
+      if (!allowed) { removeStudents(row, (other) => other !== viewer); return null; }
       viewer.seenAt = this.now();
       return beginWatch(row, secret);
     });
+    this.settle(current);
+    if (!begun) { holder(current, secret); throw screenShareUnavailable(); }
+    const { attempt, publisher } = begun;
     const { sessionId, offerSdp, mid } = await this.askVideo(async () => {
       const id = await this.video.newSession();
       return { sessionId: id, ...(await this.video.pull(id, publisher.sessionId, trackName(shareId))) };
@@ -189,6 +215,34 @@ export class ScreenShareService {
     this.settle(share);
     if (!result) holder(share, secret);
     return { connected: result?.connected ?? false };
+  }
+
+  // ---- Nobody has to ask ----
+
+  /**
+   * Every few seconds, on every task: ends a share on time and repeats what the
+   * video service has not confirmed, even when every page has gone quiet.
+   */
+  async lookAtDue(): Promise<void> {
+    let failure: unknown = null;
+    // One share that cannot be read must not hold up the others.
+    for (const shareId of await this.store.due(this.now())) await this.look(shareId).catch((error: unknown) => { failure = error; });
+    if (failure) throw failure;
+  }
+
+  private async look(shareId: string): Promise<void> {
+    let share: ScreenShare;
+    try {
+      ({ share } = await this.store.update(shareId, (row) =>
+        this.schoolIsOn(row.schoolId) ? sweep(row, this.now()) : endShare(row, "stopped")));
+    } catch (error) {
+      if (error instanceof ScreenShareRefused && error.status === 410) return this.store.forget(shareId);
+      throw error;
+    }
+    const next = nextLook(share, this.now());
+    if (next === null) return this.store.forget(shareId);
+    await this.store.lookAt(shareId, next);
+    this.settle(share);
   }
 
   // ---- Inside ----
@@ -251,7 +305,7 @@ export class ScreenShareService {
   /**
    * Closes what the rules decided to cut, while the caller answers: a student
    * is told the share is over at once, however slow the video service is.
-   * Whatever it does not confirm stays on the record for a later request.
+   * Whatever it does not confirm stays on the record and is tried again.
    */
   private settle(share: ScreenShare): void {
     if (!share.cuts.some((cut) => this.due(cut))) return;
@@ -272,11 +326,29 @@ export class ScreenShareService {
     }));
     if (mine.length === 0) return;
     const results = new Map(await Promise.all(mine.map(async (cut) => [cut.id, await this.cut(cut)] as const)));
-    if ([...results.values()].includes(false)) this.warn("The video service did not confirm every cut-off.");
-    await this.store.update(shareId, (row) => {
-      row.cuts = row.cuts.filter((cut) => !results.get(cut.id));
-      for (const cut of row.cuts) if (results.has(cut.id)) cut.tryAt = this.now() + CUT_RETRY_MS;
+    if ([...results.values()].includes("open")) this.warn("The video service did not confirm every cut-off.");
+    const { share } = await this.store.update(shareId, (row) => {
+      let uncertain = false;
+      row.cuts = row.cuts.filter((cut) => {
+        const result = results.get(cut.id);
+        if (!result) return true;
+        if (result === "closed" || (result === "gone" && cut.gone)) return false;
+        cut.gone = result === "gone";
+        if (result === "gone") cut.tryAt = this.now() + GONE_MS;
+        else {
+          cut.tryAt = this.now() + Math.min(CUT_RETRY_MOST_MS[result], CUT_RETRY_MS * 2 ** (cut.failed ?? 0));
+          cut.failed = (cut.failed ?? 0) + 1;
+        }
+        if (result === "open" && "connection" in cut && cut.removal) uncertain = true;
+        return true;
+      });
+      // A student who may no longer watch must not. When that is not certain the
+      // screen itself stops, for everyone, and the teacher is told why.
+      if (uncertain) endShare(row, "removal_unconfirmed");
     });
+    const next = nextLook(share, this.now());
+    if (next !== null) await this.store.lookAt(shareId, next, true);
+    this.settle(share);
   }
 
   /** Resolves when every cut-off now under way has been tried. */
@@ -284,21 +356,31 @@ export class ScreenShareService {
     while (this.working.size > 0) await Promise.all(this.working);
   }
 
-  private async cut(cut: Cut): Promise<boolean> {
-    for (let tries = 0; tries < CUT_TRIES; tries += 1) {
-      try {
-        if ("connection" in cut) await this.video.close(cut.connection.sessionId, cut.connection.mid);
-        else await this.video.revokeIce(cut.iceUsername);
-        return true;
-      } catch (error) {
-        // Already closed, or already cancelled, is what was wanted. A plain
-        // "could not close" is believed only when it is said twice.
-        if (!(error instanceof VideoServiceError)) continue;
-        if (error.serviceCode === "session_error" || [404, 410].includes(error.status)) return true;
-        if (error.serviceCode === "close_track_error" && tries > 0) return true;
+  /**
+   * The service gives one answer, "already closed", for a picture that is closed
+   * and for one it did not close. Only its own list of what is open settles it.
+   */
+  private async cut(cut: Cut): Promise<CutResult> {
+    if (!("connection" in cut)) {
+      try { await this.video.revokeIce(cut.iceUsername); return "closed"; } catch (error) {
+        return plainly(error) === "gone" ? "closed" : "open";
       }
     }
-    return false;
+    const { sessionId, mid } = cut.connection;
+    for (let tries = 1; tries <= CUT_TRIES; tries += 1) {
+      try { await this.video.close(sessionId, mid); return "closed"; } catch (error) {
+        const result = plainly(error);
+        if (result) return result;
+      }
+      try { if (await this.video.isClosed(sessionId)) return "closed"; } catch (error) {
+        const result = plainly(error);
+        if (result) return result;
+        // It does not answer at all. Asking a second time only takes longer.
+        if (error instanceof VideoServiceError && error.status === 0) return "open";
+      }
+      if (tries < CUT_TRIES) await pause(this.betweenTriesMs);
+    }
+    return "open";
   }
 }
 
@@ -317,4 +399,26 @@ export function screenShareService(): ScreenShareService {
     cloudflareRealtime(settings, base ? { base } : {}),
   );
   return service;
+}
+
+let watch: NodeJS.Timeout | null = null;
+/** Runs on every task, so no share depends on the one that started it. */
+export function startScreenShareWatch(): void {
+  if (watch || !screenShareVideoSettings()) return;
+  let busy = false, failing = false;
+  watch = setInterval(() => {
+    if (busy) return;
+    busy = true;
+    Promise.resolve().then(() => screenShareService().lookAtDue())
+      .then(() => { failing = false; }, () => {
+        if (!failing) console.warn("[ScreenShare] Open shares could not be looked at. Trying again.");
+        failing = true;
+      })
+      .finally(() => { busy = false; });
+  }, LOOK_EVERY_MS);
+  watch.unref();
+}
+export function stopScreenShareWatch(): void {
+  if (watch) clearInterval(watch);
+  watch = null;
 }

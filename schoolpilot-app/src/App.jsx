@@ -361,9 +361,9 @@ function AppRoutes() {
 
 function OperationalSurface() {
   const location = useLocation();
-  const { user } = useAuth();
+  const { user, activeSchoolId } = useAuth();
   if (location.pathname === '/classpilot/presentation') return <Suspense fallback={<Spinner />}><CPClassToolsPresentation /></Suspense>;
-  return <SocketProvider><ScreenShareProvider viewerId={user?.id}><ImpersonationBanner /><AppRoutes /><Toaster /></ScreenShareProvider></SocketProvider>;
+  return <SocketProvider><ScreenShareProvider viewerId={user?.id} schoolId={activeSchoolId}><ImpersonationBanner /><AppRoutes /><Toaster /></ScreenShareProvider></SocketProvider>;
 }
 
 export default function App() {

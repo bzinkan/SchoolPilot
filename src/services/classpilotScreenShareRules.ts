@@ -11,15 +11,23 @@ import { SCREEN_SHARE_LIMITS } from "../config/classpilotScreenShare.js";
 
 /** An opened link can be asked again this long, in case the reply was lost. */
 const REOPEN_MS = 15_000;
+/** Three missed reports: the page is closed, asleep or offline. */
+const LEFT_MS = 15_000;
 /** Twice the most the teacher's page is allowed to send. */
 const MOST_BYTES_A_SECOND = 200_000;
 
 export type ScreenShareEnd =
-  | "stopped" | "replaced" | "failed" | "class_ended" | "time_limit" | "data_limit" | "teacher_left";
+  | "stopped" | "replaced" | "failed" | "class_ended" | "time_limit" | "data_limit" | "teacher_left"
+  | "removal_unconfirmed";
 export type Connection = { sessionId: string; mid: string };
-/** Something the video service still has to close or cancel. */
-/** `tryAt`: some request is on it until then, so a class ending does not repeat the work. */
-export type Cut = { id: string; tryAt?: number } & ({ connection: Connection } | { iceUsername: string });
+/**
+ * Something the video service still has to close or cancel. `tryAt`: some request
+ * is on it until then, so a class ending does not repeat the work. `failed`:
+ * how often the service has not confirmed it. `gone`: its page had dropped off.
+ * `removal`: this student may no longer watch, so it has to be certain.
+ */
+export type Cut = { id: string; tryAt?: number; failed?: number; gone?: boolean }
+  & ({ connection: Connection; studentId?: string; removal?: boolean } | { iceUsername: string });
 
 export type Viewer = {
   studentId: string;
@@ -141,6 +149,8 @@ export function finishPublish(share: ScreenShare, connection: Connection | null,
 }
 
 export function goLive(share: ScreenShare, now: number): void {
+  // Judged first: a late request can never bring back a share that is over.
+  sweep(share, now);
   assertOpen(share);
   if (!share.publisher) throw new ScreenShareRefused("No screen has been shared yet.", 409, "SCREEN_SHARE_NOT_READY");
   share.state = "live";
@@ -158,6 +168,7 @@ export function invite(
   students: readonly { studentId: string; studentSessionId: string }[],
   now: number,
 ): { studentId: string; code: string }[] {
+  sweep(share, now);
   assertOpen(share);
   if (share.state !== "live") throw new ScreenShareRefused("No screen has been shared yet.", 409, "SCREEN_SHARE_NOT_READY");
   share.teacherSeenAt = now;
@@ -165,8 +176,8 @@ export function invite(
   for (const student of students) {
     let viewer = share.viewers.find((row) => row.studentId === student.studentId);
     const sameSignIn = viewer?.studentSessionId === student.studentSessionId;
-    if (viewer && sameSignIn && isWatching(viewer)) continue;
-    if (viewer) dropViewer(share, viewer);
+    if (viewer && sameSignIn && isWatching(viewer) && now - viewer.seenAt <= LEFT_MS) continue;
+    if (viewer) dropViewer(share, viewer, !sameSignIn);
     else {
       if (share.viewers.length >= SCREEN_SHARE_LIMITS.viewers) {
         throw new ScreenShareRefused(
@@ -196,7 +207,7 @@ export function invite(
 export function removeStudents(share: ScreenShare, keep: (viewer: Viewer) => boolean): void {
   for (const viewer of share.viewers) {
     if (viewer.removed || keep(viewer)) continue;
-    dropViewer(share, viewer);
+    dropViewer(share, viewer, true);
     viewer.removed = true;
   }
 }
@@ -256,12 +267,13 @@ export function beginWatch(share: ScreenShare, secret: string): { attempt: numbe
  * only when this student may still watch and has not asked again since.
  */
 export function finishWatch(share: ScreenShare, secret: string, attempt: number, connection: Connection): boolean {
+  // Its answer never reached the student, so nothing can be on it yet.
   const viewer = share.viewers.find((row) => matches(secret, row.ticketHash));
   if (!viewer || viewer.removed || share.state !== "live" || viewer.attempt !== attempt) {
     cutConnection(share, connection);
     return false;
   }
-  if (viewer.connection) cutConnection(share, viewer.connection);
+  if (viewer.connection) cutConnection(share, viewer.connection, viewer);
   viewer.connection = connection;
   viewer.playing = false;
   return true;
@@ -293,20 +305,40 @@ export function report(
   return { connected: viewer.connection !== null, newBytes: counted };
 }
 
-// ---- Upkeep, run by the teacher's and the students' own requests ----
+// ---- Upkeep, run by every request and by a clock of its own ----
+
+/** The last moment this share may go on without hearing from its teacher. */
+const teacherDueBy = (share: ScreenShare) => share.teacherSeenAt
+  + (share.state === "starting" ? SCREEN_SHARE_LIMITS.startSilenceMs : SCREEN_SHARE_LIMITS.teacherSilenceMs);
 
 export function sweep(share: ScreenShare, now: number): void {
   if (share.state === "ended") return;
   if (now >= share.deadline) return endShare(share, "time_limit");
-  if (now - share.teacherSeenAt > SCREEN_SHARE_LIMITS.teacherSilenceMs) return endShare(share, "teacher_left");
+  if (now > teacherDueBy(share)) return endShare(share, "teacher_left");
   for (const viewer of share.viewers) {
     if (!viewer.connection || now - viewer.seenAt <= SCREEN_SHARE_LIMITS.viewerSilenceMs) continue;
     // A sleeping Chromebook keeps its ticket and connects again when it wakes.
-    cutConnection(share, viewer.connection);
+    cutConnection(share, viewer.connection, viewer);
     viewer.connection = null;
     viewer.playing = false;
     viewer.attempt += 1;
   }
+}
+
+/**
+ * When this share next needs a look even if every page has gone quiet, or null
+ * once it is over and everything is closed.
+ */
+export function nextLook(share: ScreenShare, now: number): number | null {
+  const times = share.cuts.map((cut) => cut.tryAt ?? now);
+  if (share.state !== "ended") {
+    // Never later than a share that goes live right now could need it.
+    times.push(share.deadline, teacherDueBy(share) + 1, now + SCREEN_SHARE_LIMITS.teacherSilenceMs + 1);
+    for (const viewer of share.viewers) {
+      if (viewer.connection) times.push(viewer.seenAt + SCREEN_SHARE_LIMITS.viewerSilenceMs + 1);
+    }
+  }
+  return times.length > 0 ? Math.max(now, Math.min(...times)) : null;
 }
 
 export type StudentView = { studentId: string; status: "watching" | "connecting" | "not_opened" | "left" };
@@ -315,13 +347,17 @@ export function studentViews(share: ScreenShare, now: number): StudentView[] {
   return share.viewers.filter((viewer) => !viewer.removed).map((viewer) => ({
     studentId: viewer.studentId,
     status: !viewer.ticketHash ? "not_opened"
-      : now - viewer.seenAt > 15_000 ? "left"
+      : now - viewer.seenAt > LEFT_MS ? "left"
         : isWatching(viewer) ? "watching" : "connecting",
   }));
 }
 
-export function dropViewer(share: ScreenShare, viewer: Viewer): void {
-  if (viewer.connection) cutConnection(share, viewer.connection);
+function dropViewer(share: ScreenShare, viewer: Viewer, removal = false): void {
+  if (viewer.connection) cutConnection(share, viewer.connection, viewer);
+  if (removal) {
+    // Also an older connection of theirs that is still being cut.
+    for (const cut of share.cuts) if ("connection" in cut && cut.studentId === viewer.studentId) cut.removal = true;
+  }
   if (viewer.iceUsername) cutIce(share, viewer.iceUsername);
   Object.assign(viewer, {
     inviteHash: null, ticketHash: null, connection: null, iceUsername: null, playing: false,
@@ -329,8 +365,8 @@ export function dropViewer(share: ScreenShare, viewer: Viewer): void {
   });
 }
 
-function cutConnection(share: ScreenShare, connection: Connection): void {
-  share.cuts.push({ id: randomUUID(), connection });
+function cutConnection(share: ScreenShare, connection: Connection, viewer?: Viewer): void {
+  share.cuts.push({ id: randomUUID(), connection, ...(viewer && { studentId: viewer.studentId }) });
 }
 function cutIce(share: ScreenShare, iceUsername: string): void {
   share.cuts.push({ id: randomUUID(), iceUsername });

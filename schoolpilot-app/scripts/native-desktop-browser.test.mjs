@@ -168,7 +168,7 @@ test('hide clears native images and late responses; resume revalidates with a ne
   const { page, requests, errors, held, allowImages } = await open({ browserSource: false, holdImage: true });
   try {
     await page.getByTestId('view-desktop-student-a').click();
-    await page.waitForTimeout(100);
+    for (let tries = 0; held.length === 0 && tries < 100; tries += 1) await page.waitForTimeout(50);
     assert.equal(held.length, 1);
     await page.evaluate(() => window.setFixtureVisibility('hidden'));
     await held.shift()();

@@ -9,10 +9,12 @@ import type { ScreenShareVideoSettings } from "../config/classpilotScreenShare.j
 
 const BASE = "https://rtc.live.cloudflare.com/v1";
 const TIMEOUT_MS = 10_000;
+/** It waits about 11 seconds for a page that is still connecting before it says so. */
+const CLOSE_TIMEOUT_MS = 13_000;
 
 export type IceServer = { urls: string | string[]; username?: string; credential?: string };
 
-type ServiceTrack = { mid?: string; errorCode?: string; errorDescription?: string };
+type ServiceTrack = { mid?: string; status?: string; errorCode?: string; errorDescription?: string };
 type ServiceReply = {
   sessionId?: string;
   sessionDescription?: { type: string; sdp: string };
@@ -35,6 +37,8 @@ export interface ScreenShareVideo {
   pull(sessionId: string, publisherSessionId: string, trackName: string): Promise<{ offerSdp: string; mid: string }>;
   answer(sessionId: string, answerSdp: string): Promise<void>;
   close(sessionId: string, mid: string): Promise<void>;
+  /** Asks the service itself whether anything can still pass on this connection. */
+  isClosed(sessionId: string): Promise<boolean>;
   iceServers(seconds: number): Promise<IceServer[]>;
   revokeIce(username: string): Promise<void>;
 }
@@ -43,7 +47,9 @@ export function cloudflareRealtime(
   settings: ScreenShareVideoSettings,
   { base = BASE, fetchImpl = fetch }: { base?: string; fetchImpl?: typeof fetch } = {},
 ): ScreenShareVideo {
-  async function call(method: string, path: string, body?: unknown, secret = settings.appSecret): Promise<ServiceReply> {
+  async function call(
+    method: string, path: string, body?: unknown, secret = settings.appSecret, timeoutMs = TIMEOUT_MS,
+  ): Promise<ServiceReply> {
     let response: Response;
     let text: string;
     try {
@@ -51,7 +57,7 @@ export function cloudflareRealtime(
         method,
         headers: { Authorization: `Bearer ${secret}`, "Content-Type": "application/json" },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-        signal: AbortSignal.timeout(TIMEOUT_MS),
+        signal: AbortSignal.timeout(timeoutMs),
       });
       text = await response.text();
     } catch {
@@ -111,7 +117,14 @@ export function cloudflareRealtime(
 
     // force stops the picture at once, without the browser's agreement.
     async close(sessionId, mid) {
-      await call("PUT", `${session(sessionId)}/tracks/close`, { tracks: [{ mid }], force: true });
+      await call("PUT", `${session(sessionId)}/tracks/close`, { tracks: [{ mid }], force: true }, settings.appSecret, CLOSE_TIMEOUT_MS);
+    },
+
+    // Every connection here carries one picture, so none may still be open.
+    async isClosed(sessionId) {
+      const { tracks } = await call("GET", session(sessionId), undefined, settings.appSecret, CLOSE_TIMEOUT_MS);
+      if (!Array.isArray(tracks)) throw new VideoServiceError("The video service sent an incomplete answer.");
+      return tracks.every((track) => track.status === "inactive");
     },
 
     async iceServers(seconds) {

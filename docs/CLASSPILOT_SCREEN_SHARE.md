@@ -29,10 +29,19 @@ changes a restriction.
 - A student can only watch. The server gives a student's page no way to send a
   picture and refuses an answer that offers one.
 - A student who signs out, changes class or is removed is cut off at the video
-  service, not just in the page.
-- A share ends when the teacher stops it, the class ends, the teacher's page is
-  silent for 45 seconds, or a limit is reached: 50 students, 60 minutes, and
-  500 GB for a school in a calendar month (`src/config/classpilotScreenShare.ts`).
+  service, not just in the page. The student is looked up again each time their
+  page connects.
+- **If that cut-off cannot be confirmed, the share stops for everyone** and the
+  teacher is told why. They choose the screen and the students again to go on.
+  "Already closed" is not taken as proof: the service gives the same answer for
+  a picture it did not close, so its own list of open pictures decides.
+- A share ends when the teacher stops it, signs out or changes school, the class
+  ends, or a limit is reached: 50 students, 60 minutes, and 500 GB for a school in
+  a calendar month (`src/config/classpilotScreenShare.ts`).
+- A share also ends within 45 seconds of the last word from the teacher's page, on
+  a clock of the server's own, so it does not depend on any page still asking. A
+  late word never brings it back. A share that never gets started ends after 90
+  seconds.
 - Picture only. No sound, camera or microphone, and SchoolPilot records nothing.
 
 ## How it works
@@ -52,8 +61,14 @@ changes a restriction.
   when that student's page connects, lapses after 10 minutes, and leaves the
   address at once. If a Chromebook reports the address before that, the server
   drops the code before anything is saved.
+  The same is done to everything a Chromebook answers to a command, whichever way
+  the answer arrives, and again when staff read it.
 - **Cutting off** runs in the background and is claimed by one request, so a class
-  ending does not repeat the work. A cut that fails is tried three times.
+  ending does not repeat the work. One that is not confirmed stays on the share's
+  record and is tried again, a few seconds later at first, until it is.
+- **The clock**: every API task looks every two seconds at the shares that are due
+  (one sorted list in Redis). It ends those that are over and repeats unfinished
+  cut-offs. Any task can do it, so a restart loses nothing.
 
 | Part | Where |
 | --- | --- |
@@ -70,6 +85,9 @@ The live picture of whatever the teacher shares, and the network address of each
 device. No student name, email, ID or class is sent to it. A teacher who shares a
 page with student information on it shows that information to the class and passes
 it through Cloudflare, so the sharing window should be chosen with that in mind.
+
+ClassPilot's ordinary screenshots of a student's Chromebook are separate. While a
+student has the shared screen open, those can show it like any other tab.
 
 Cloudflare is listed under Service Providers on the privacy page. **SchoolPilot has
 promised schools 30 days' notice before adding a provider that processes student
@@ -139,7 +157,7 @@ students for 15 minutes is about 2 GB. A still slide uses much less.
 | No button | The school is not named, the credentials are incomplete, or there is no live class |
 | "Not opened" for one student | Asleep, offline, or held in Focus. **Send again** makes a fresh link |
 | Everyone "Connecting…" | The school network blocks `turn.cloudflare.com` as well as direct video |
-| It ended by itself | The bar says why: class ended, time, data, or the teacher's page lost its connection |
+| It ended by itself | The bar says why: class ended, time, data, a student who could not be cut off for certain, or the teacher's page lost its connection |
 
 The API logs a line starting `[ScreenShare]` when Cloudflare refuses a call or a
 cut-off fails. It never holds a name, a link or a credential.

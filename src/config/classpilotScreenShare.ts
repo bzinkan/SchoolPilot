@@ -45,9 +45,14 @@ export const SCREEN_SHARE_LIMITS = Object.freeze({
   /** A share also ends with its class, whichever comes first. */
   minutes: 60,
   gigabytesPerSchoolMonth: 500,
-  /** The teacher's page reports every 5 seconds, a student's every 5 to 6. */
-  teacherSilenceMs: 45_000,
-  viewerSilenceMs: 45_000,
+  /**
+   * The teacher's page reports every 5 seconds, a student's every 5 to 6. The
+   * promise is 45 seconds; this leaves time to notice and to cut the picture.
+   */
+  teacherSilenceMs: 42_000,
+  /** Before anyone can watch: choosing a screen and connecting can be slow. */
+  startSilenceMs: 90_000,
+  viewerSilenceMs: 42_000,
   /** How long an unopened link works: a sleeping Chromebook opens it late. */
   inviteMinutes: 10,
 });

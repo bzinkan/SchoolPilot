@@ -43,6 +43,7 @@ import { SCHOOL_DISCIPLINE_SQL } from "./db/schoolDisciplineMigration.js";
 import { setupSocketIO, stopSocketIoWork, drainSocketIoWork } from "./realtime/socketio.js";
 import { setupWebSocket, stopWebSocketWork, drainWebSocketWork } from "./realtime/websocket.js";
 import { createUpgradedTransportShutdown } from "./realtime/websocketShutdown.js";
+import { startScreenShareWatch, stopScreenShareWatch } from "./services/classpilotScreenShare.js";
 import { startScheduler, stopScheduler, drainSchedulerJobs, snapshotSchedulerJobs } from "./services/scheduler.js";
 import { startHealthMonitor, stopHealthMonitor, drainHealthMonitor } from "./services/healthMonitor.js";
 import errorMonitor from "./services/errorMonitor.js";
@@ -169,7 +170,7 @@ async function drainApiService(): Promise<boolean> {
     onPhase(phase) { shutdownPhase = phase; },
     stopIntake() {
       stopApiPoolReadiness();
-      stopScheduler(); stopHealthMonitor(); stopWebSocketWork(); stopSocketIoWork();
+      stopScheduler(); stopHealthMonitor(); stopWebSocketWork(); stopSocketIoWork(); stopScreenShareWatch();
     },
     async drainProducers() {
       await Promise.all([
@@ -5095,6 +5096,7 @@ async function startServer(): Promise<void> {
 
   // Start health monitoring after startup migrations complete.
   startHealthMonitor(wss);
+  startScreenShareWatch();
 
   if (process.env.SCHOOLPILOT_ONBOARDING_ENABLED === "true") {
     void import("./services/schoolOnboarding.js").then(({ retryReadyApplications }) => retryReadyApplications())
