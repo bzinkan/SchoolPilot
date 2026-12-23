@@ -1,4 +1,4 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, lt, sql } from "drizzle-orm";
 import type Stripe from "stripe";
 import db from "../db.js";
 import { PRODUCT_PRICING } from "../config/pricing.js";
@@ -120,6 +120,22 @@ async function claimForSending(id: string, revision: number): Promise<ClaimedInv
     }
     if (invoice.revision !== revision) {
       throw new SeatInvoiceError(409, "STALE", "This invoice changed. Reload the page and try again");
+    }
+    // A later invoice is priced on top of this school's earlier ones.
+    const [earlier] = await tx
+      .select({ billingMonth: schoolSeatInvoices.billingMonth, status: schoolSeatInvoices.status })
+      .from(schoolSeatInvoices)
+      .where(and(
+        eq(schoolSeatInvoices.schoolId, schoolId),
+        inArray(schoolSeatInvoices.status, ["prepared", "sending"]),
+        isNull(schoolSeatInvoices.supersededAt),
+        lt(schoolSeatInvoices.billingMonth, invoice.billingMonth)
+      ))
+      .orderBy(asc(schoolSeatInvoices.billingMonth))
+      .limit(1);
+    if (earlier) {
+      const step = earlier.status === "prepared" ? "Send or discard" : "Finish sending";
+      throw new SeatInvoiceError(409, "EARLIER_FIRST", `${step} this school's ${monthLabel(earlier.billingMonth)} invoice first`);
     }
     if (!school.billingEmail) {
       throw new SeatInvoiceError(400, "NO_BILLING_EMAIL", "Set a billing email for this school first");

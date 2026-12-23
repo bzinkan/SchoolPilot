@@ -72,7 +72,7 @@ function PreparedInvoice({ invoice, busy, run }) {
     if (window.confirm(question)) run('send', { revision: invoice.revision });
   };
   const discard = () => {
-    if (window.confirm('Discard this invoice? Nothing is sent. If the school is still over at the end of next month, a new one is prepared.')) {
+    if (window.confirm('Discard this invoice? Nothing is sent. If the school is still over, its next invoice counts these students.')) {
       run('discard', { revision: invoice.revision });
     }
   };

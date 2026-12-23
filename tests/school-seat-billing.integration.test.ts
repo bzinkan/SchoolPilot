@@ -655,6 +655,57 @@ describe("never billing an extra student twice", { concurrency: false }, () => {
     assert.equal((await invoicesOf(id)).length, 2);
   });
 
+  /** 10 paid seats, 30 students in November and 40 in December, neither invoice sent. */
+  async function twoPrepared(label: string) {
+    const id = await makeSchool(label, { active: 30, seats: 10 });
+    await scan(NOVEMBER_END);
+    await addStudents(id, 10);
+    await scan(DECEMBER_END);
+    const [november, december] = await invoicesOf(id);
+    assert.deepEqual([november, december].map((row) => [row!.status, row!.coveredStudents, row!.extraStudents, row!.yearlyCents]),
+      [["prepared", 10, 20, 2_100], ["prepared", 30, 10, 4_000]]);
+    return { id, november: november!, december: december! };
+  }
+  const priceOf = (row: Awaited<ReturnType<typeof onlyInvoice>>) =>
+    [row.status, row.coveredStudents, row.extraStudents, row.yearlyCents, row.totalCents];
+
+  it("prices a later invoice again when the one before it is discarded", async () => {
+    const { id, november, december } = await twoPrepared("stacked-discard");
+    const early = await seatApi("POST", `/${december.id}/send`, { revision: december.revision });
+    assert.deepEqual([early.status, early.body.code, stripe.invoiceStore.size], [409, "EARLIER_FIRST", 0]);
+    assert.match(early.body.error, /November 2026/);
+
+    assert.equal((await seatApi("POST", `/${november.id}/discard`, { revision: november.revision })).status, 200);
+    // $160 a year for 40 students less the $99 paid for 10, for 5 months.
+    assert.deepEqual(priceOf((await invoicesOf(id))[1]!), ["prepared", 10, 30, 6_100, 2_542]);
+    const stale = await seatApi("POST", `/${december.id}/send`, { revision: december.revision });
+    assert.deepEqual([stale.status, stale.body.code], [409, "STALE"]);
+    const sent = await seatApi("POST", `/${december.id}/send`, { revision: december.revision + 1 });
+    assert.equal(sent.status, 200, sent.text);
+    await scan(new Date("2027-02-01T00:30:00.000Z"));
+    assert.equal((await invoicesOf(id)).length, 2, "nobody is left to bill in January");
+  });
+
+  it("prices a later invoice again when the one before it is voided", async () => {
+    const { id, november } = await twoPrepared("stacked-void");
+    assert.equal((await seatApi("POST", `/${november.id}/send`, { revision: november.revision })).status, 200);
+    const invoice = stripe.invoiceStore.get((await invoicesOf(id))[0]!.stripeInvoiceId!)!;
+    invoice.status = "void";
+    await deliver("invoice.voided", invoice);
+    assert.deepEqual(priceOf((await invoicesOf(id))[1]!), ["prepared", 10, 30, 6_100, 2_542]);
+  });
+
+  it("prices a later invoice again when the one before it covers a different number", async () => {
+    const { id, november } = await twoPrepared("stacked-edit");
+    const months = await seatApi("PATCH", `/${november.id}`, { revision: november.revision, monthsLeft: 4 });
+    assert.deepEqual(priceOf((await invoicesOf(id))[1]!), ["prepared", 30, 10, 4_000, 1_667], "only the count matters");
+    const fewer = await seatApi("PATCH", `/${november.id}`, { revision: months.body.invoice.revision, extraStudents: 15 });
+    assert.deepEqual(priceOf((await invoicesOf(id))[1]!), ["prepared", 25, 15, 6_000, 2_500]);
+    await seatApi("PATCH", `/${november.id}`, { revision: fewer.body.invoice.revision, extraStudents: 30 });
+    assert.equal((await invoicesOf(id))[1]!.status, "discarded", "nobody is left for the later one");
+    assert.equal((await seatsOf(id)).extrasToBill, 0);
+  });
+
   it("prepares nothing the second month when nobody was added", async () => {
     const { id } = await sentSchool("quiet-month");
     await scan(DECEMBER_END);

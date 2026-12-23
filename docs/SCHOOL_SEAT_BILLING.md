@@ -20,6 +20,7 @@ A school pays yearly for a number of seats (`schools.max_licenses`). When it has
 - An invoice is prepared from 6 pm on the last day of the month in the school's own timezone. A worker that was down catches up during the first five days, only for schools that were already over. A school back under its seats gets none.
 - Nothing is prepared with one month or less left on the plan, because the renewal counts those students. A plan with no end date is prepared without a price, for a super admin to fill in.
 - After-hours monitoring is a tick box on the prepared invoice, off to begin with, because the yearly invoice does not store it. A school whose apps come to a $0 difference therefore gets no invoice even if it has that add-on.
+- A later invoice is priced on top of the school's earlier open ones, so they are sent in month order. When an earlier one is discarded, voided or given a different number of students, the later unsent ones are priced again and have to be checked again. An invoice that is already sent never changes: if an earlier one is voided after a later one was sent, check the price on the next.
 - A sent, unpaid invoice covers its students in later months. A discarded or voided one covers nobody, so they come up again at the next month end.
 - Notices are on screen only and state no price.
 

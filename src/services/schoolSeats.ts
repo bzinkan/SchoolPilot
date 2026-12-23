@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, inArray, isNull, lt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNull, lt, sql } from "drizzle-orm";
 import db from "../db.js";
 import { productLicenses, schools } from "../schema/core.js";
 import { students } from "../schema/students.js";
@@ -10,6 +10,7 @@ import {
 } from "../schema/schoolSeats.js";
 import {
   MAXIMUM_INVOICE_CENTS,
+  MINIMUM_INVOICE_CENTS,
   MONTHS_LEFT_TO_RENEWAL,
   countSeats,
   dueBillingMonth,
@@ -333,17 +334,81 @@ export async function countPreparedSeatInvoices(): Promise<number> {
   return row?.count ?? 0;
 }
 
+/**
+ * An unsent invoice is priced on top of the ones before it. When one of those
+ * stops covering its students, or covers a different number, the later ones are
+ * priced again from what is still covered, so the same step up in the yearly
+ * price is never billed twice. Call after the school row is locked.
+ */
+async function repriceLaterInvoices(
+  tx: SeatDatabase,
+  schoolId: string,
+  billingMonth: string,
+  now: Date
+): Promise<void> {
+  const [school] = await tx
+    .select({ seatsPaid: schools.maxLicenses })
+    .from(schools)
+    .where(eq(schools.id, schoolId));
+  const open = await tx
+    .select()
+    .from(schoolSeatInvoices)
+    .where(and(
+      eq(schoolSeatInvoices.schoolId, schoolId),
+      inArray(schoolSeatInvoices.status, ["prepared", "sending", "sent"]),
+      isNull(schoolSeatInvoices.supersededAt)
+    ))
+    .orderBy(asc(schoolSeatInvoices.billingMonth))
+    .for("update");
+  let coveredStudents = school?.seatsPaid ?? 0;
+  for (const invoice of open) {
+    if (
+      invoice.status !== "prepared"
+      || invoice.billingMonth <= billingMonth
+      || invoice.coveredStudents === coveredStudents
+    ) {
+      coveredStudents += invoice.extraStudents;
+      continue;
+    }
+    const extraStudents = Math.max(0, invoice.activeStudents - coveredStudents);
+    const yearlyCents = extraSeatsYearlyCents({
+      products: parseSeatProducts(invoice.products),
+      coveredStudents,
+      extraStudents,
+      includeAfterHours: invoice.includeAfterHours,
+    });
+    const totalCents = seatInvoiceTotalCents({ yearlyCents, monthsLeft: invoice.monthsLeft });
+    const nothingToSend = extraStudents === 0
+      || yearlyCents === 0
+      || (totalCents !== null && totalCents < MINIMUM_INVOICE_CENTS);
+    await tx
+      .update(schoolSeatInvoices)
+      .set({
+        ...(nothingToSend
+          ? { status: "discarded" as const, closedAt: now }
+          : { coveredStudents, extraStudents, yearlyCents, totalCents }),
+        revision: invoice.revision + 1,
+        updatedAt: now,
+      })
+      .where(eq(schoolSeatInvoices.id, invoice.id));
+    if (!nothingToSend) coveredStudents += extraStudents;
+  }
+}
+
 async function changePreparedInvoice(
   id: string,
   revision: number,
   change: (invoice: SchoolSeatInvoice) => Partial<typeof schoolSeatInvoices.$inferInsert>
 ): Promise<SchoolSeatInvoice> {
-  return db.transaction(async (tx) => {
-    const [invoice] = await tx
-      .select()
+  return db.transaction(async (rawTx) => {
+    const tx = rawTx as unknown as SeatDatabase;
+    const byId = eq(schoolSeatInvoices.id, id);
+    const [owner] = await tx
+      .select({ schoolId: schoolSeatInvoices.schoolId })
       .from(schoolSeatInvoices)
-      .where(eq(schoolSeatInvoices.id, id))
-      .for("update");
+      .where(byId);
+    if (owner) await tx.select({ id: schools.id }).from(schools).where(eq(schools.id, owner.schoolId)).for("update");
+    const [invoice] = await tx.select().from(schoolSeatInvoices).where(byId).for("update");
     if (!invoice) throw new SeatInvoiceError(404, "NOT_FOUND", "Invoice not found");
     if (invoice.status !== "prepared") {
       throw new SeatInvoiceError(409, "NOT_PREPARED", "This invoice is no longer waiting to be sent");
@@ -351,11 +416,15 @@ async function changePreparedInvoice(
     if (invoice.revision !== revision) {
       throw new SeatInvoiceError(409, "STALE", "This invoice changed. Reload the page and try again");
     }
+    const now = new Date();
     const [saved] = await tx
       .update(schoolSeatInvoices)
-      .set({ ...change(invoice), revision: invoice.revision + 1, updatedAt: new Date() })
-      .where(eq(schoolSeatInvoices.id, id))
+      .set({ ...change(invoice), revision: invoice.revision + 1, updatedAt: now })
+      .where(byId)
       .returning();
+    if (saved!.status !== "prepared" || saved!.extraStudents !== invoice.extraStudents) {
+      await repriceLaterInvoices(tx, invoice.schoolId, invoice.billingMonth, now);
+    }
     return saved!;
   });
 }
@@ -509,6 +578,7 @@ export function voidSeatInvoice(input: {
       .update(schoolSeatInvoices)
       .set({ status: "void", closedAt: now, sendingStartedAt: null, updatedAt: now })
       .where(eq(schoolSeatInvoices.id, invoice.id));
+    await repriceLaterInvoices(tx, input.schoolId, invoice.billingMonth, now);
     return { result: "applied", seatsAdded: 0 };
   });
 }
