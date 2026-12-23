@@ -30,10 +30,10 @@ const SEND_LEASE_MS = 5 * 60_000;
  * to the plan of the school named under that key. An older app version ignores
  * these invoices instead.
  */
-const SCHOOL_KEY = "extraSeatsSchoolId";
-const INVOICE_KEY = "extraSeatsInvoiceId";
+export const SCHOOL_KEY = "extraSeatsSchoolId";
+export const INVOICE_KEY = "extraSeatsInvoiceId";
 
-const asSystem = <T>(operation: () => Promise<T>) => runWithTenantContext({ isSuper: true }, operation);
+export const asSystem = <T>(operation: () => Promise<T>) => runWithTenantContext({ isSuper: true }, operation);
 
 export interface SeatInvoiceReference {
   schoolId: string;
@@ -89,7 +89,7 @@ export async function recordSeatInvoiceEvent(
   });
 }
 
-async function readInvoice(id: string): Promise<SchoolSeatInvoice> {
+export async function readInvoice(id: string): Promise<SchoolSeatInvoice> {
   const [invoice] = await db.select().from(schoolSeatInvoices).where(eq(schoolSeatInvoices.id, id));
   if (!invoice) throw new SeatInvoiceError(404, "NOT_FOUND", "Invoice not found");
   return invoice;
@@ -188,7 +188,7 @@ function updateSending(
   });
 }
 
-async function ensureCustomer(stripe: Stripe, school: ClaimedInvoice["school"]): Promise<string> {
+export async function ensureCustomer(stripe: Stripe, school: ClaimedInvoice["school"]): Promise<string> {
   if (school.stripeCustomerId) {
     // Stripe emails the address on its own customer record, which stays behind
     // when a school's billing email changes here.
@@ -278,7 +278,7 @@ async function releaseDraft(stripe: Stripe, claimed: SchoolSeatInvoice): Promise
 }
 
 /** Applies a status Stripe already reached; true when the invoice is settled. */
-async function settleFromStripe(
+export async function settleFromStripe(
   invoice: Stripe.Invoice,
   actorId: string
 ): Promise<boolean> {
@@ -325,8 +325,14 @@ export async function sendSeatInvoice(
           409, "SUPERSEDED", "The school paid a yearly invoice meanwhile, so this one was not sent"
         );
       }
-      await stripe.invoices.finalizeInvoice(stripeInvoiceId, { auto_advance: false });
+      const final = await stripe.invoices.finalizeInvoice(stripeInvoiceId, { auto_advance: false });
       finalized = true;
+      if (final.status === "paid") {
+        // A credit on the school's Stripe account covered all of it.
+        await updateSending(claimed.invoice, { stripeInvoiceUrl: final.hosted_invoice_url ?? null });
+        await settleFromStripe(final, input.actorId);
+        return await asSystem(() => readInvoice(input.id));
+      }
     }
     const sent = await stripe.invoices.sendInvoice(stripeInvoiceId!);
     await updateSending(claimed.invoice, {

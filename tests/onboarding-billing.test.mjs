@@ -58,6 +58,10 @@ test("only a settled invoice for the approved quote and customer can satisfy a p
   ]) {
     assert.equal(classifyPaidInvoice(approved, { ...invoice, ...change }), "reject");
   }
+  // A credit on the school's Stripe account may pay part of it, never more than it says.
+  const credited = { ...invoice, amount_paid: quote.totalCents - 3_000, starting_balance: -3_000, ending_balance: 0 };
+  assert.equal(classifyPaidInvoice(approved, credited), "purchase");
+  assert.equal(classifyPaidInvoice(approved, { ...credited, starting_balance: -2_000 }), "reject");
   for (const decision of ["pending", "information", "declined"]) {
     assert.equal(classifyPaidInvoice({ ...approved, decision }, invoice), "reject");
   }

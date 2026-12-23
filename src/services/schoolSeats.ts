@@ -25,7 +25,7 @@ import {
   type SeatOrder,
 } from "./schoolSeatMath.js";
 
-type SeatDatabase = typeof db;
+export type SeatDatabase = typeof db;
 
 export interface SchoolSeats extends SeatCounts {
   schoolId: string;
@@ -71,7 +71,7 @@ async function loadSeats(database: SeatDatabase, now: Date, schoolId?: string): 
   const invoiced = database
     .select({
       schoolId: schoolSeatInvoices.schoolId,
-      billed: sql<number>`COALESCE(sum(${schoolSeatInvoices.extraStudents}) FILTER (WHERE ${schoolSeatInvoices.status} IN ('sending', 'sent')), 0)::int`.as("billed_count"),
+      billed: sql<number>`COALESCE(sum(${schoolSeatInvoices.extraStudents} - ${schoolSeatInvoices.creditedStudents}) FILTER (WHERE ${schoolSeatInvoices.status} IN ('sending', 'sent')), 0)::int`.as("billed_count"),
       prepared: sql<number>`COALESCE(sum(${schoolSeatInvoices.extraStudents}) FILTER (WHERE ${schoolSeatInvoices.status} = 'prepared'), 0)::int`.as("prepared_count"),
     })
     .from(schoolSeatInvoices)
@@ -206,6 +206,7 @@ async function closeSeatMonth(
         .where(and(
           eq(schoolSeatInvoices.schoolId, schoolId),
           inArray(schoolSeatInvoices.status, ["sending", "sent", "paid"]),
+          gt(schoolSeatInvoices.extraStudents, schoolSeatInvoices.creditedStudents),
           gt(schoolSeatInvoices.planEndsAt, now),
           lt(schoolSeatInvoices.planEndsAt, seats.planEndsAt)
         ))
@@ -341,7 +342,26 @@ export function seatInvoiceView(invoice: SchoolSeatInvoice) {
     amountPaidCents: invoice.amountPaidCents,
     closedAt: invoice.closedAt,
     superseded: invoice.supersededAt !== null,
+    // The numbers after its corrections. The ones above are what was sent.
+    corrected: currentTerms(invoice),
+    credits: invoice.credits.map(({ id, state, amountCents, studentsRemoved, seatsRemoved, reason, toBalance, approvedAt, issuedAt, creditNoteUrl }) => (
+      { id, state, amountCents, studentsRemoved, seatsRemoved, reason, toBalance, approvedAt, issuedAt, creditNoteUrl }
+    )),
     createdAt: invoice.createdAt,
+  };
+}
+
+/** Students an invoice still stands for, without the ones a correction took off. */
+export const billedStudents = (invoice: SchoolSeatInvoice) => invoice.extraStudents - invoice.creditedStudents;
+
+/** An invoice's numbers after its issued corrections. */
+export function currentTerms(invoice: SchoolSeatInvoice) {
+  const last = invoice.credits.filter((credit) => credit.state === "issued").at(-1) ?? invoice;
+  return {
+    extraStudents: billedStudents(invoice),
+    monthsLeft: last.monthsLeft,
+    yearlyCents: last.yearlyCents,
+    totalCents: invoice.totalCents === null ? null : invoice.totalCents - invoice.creditedCents,
   };
 }
 
@@ -389,7 +409,7 @@ export async function repriceUnsentInvoices(
       || invoice.includeAfterHours !== order.afterHours;
     const inReach = "order" in change || invoice.billingMonth > change.afterMonth;
     if (invoice.status !== "prepared" || !inReach || !outOfDate) {
-      coveredStudents += invoice.extraStudents;
+      coveredStudents += billedStudents(invoice);
       continue;
     }
     const extraStudents = Math.max(0, invoice.activeStudents - coveredStudents);
@@ -413,7 +433,7 @@ export async function repriceUnsentInvoices(
 }
 
 /** The order an invoice was priced from. */
-function orderOn(invoice: SchoolSeatInvoice): SeatOrder {
+export function orderOn(invoice: SchoolSeatInvoice): SeatOrder {
   return { products: parseSeatProducts(invoice.products), afterHours: invoice.includeAfterHours };
 }
 
@@ -557,7 +577,7 @@ export function applySeatInvoicePayment(input: {
   return withSentSeatInvoice(input, async (tx, invoice) => {
     if (invoice.status === "paid") return { result: "already_applied" };
     if (invoice.status !== "sending" && invoice.status !== "sent") return { result: "unmatched" };
-    const seatsAdded = invoice.supersededAt ? 0 : invoice.extraStudents;
+    const seatsAdded = invoice.supersededAt ? 0 : billedStudents(invoice);
     await tx
       .update(schoolSeatInvoices)
       .set({
@@ -567,6 +587,8 @@ export function applySeatInvoicePayment(input: {
         amountPaidCents: amount,
         sentAt: invoice.sentAt ?? now,
         sendingStartedAt: null,
+        // A correction being checked right now was worked out for an unpaid one.
+        revision: invoice.revision + 1,
         updatedAt: now,
       })
       .where(eq(schoolSeatInvoices.id, invoice.id));

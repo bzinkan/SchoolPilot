@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { boolean, check, index, integer, pgTable, text, timestamp, unique, varchar } from "drizzle-orm/pg-core";
+import { boolean, check, index, integer, jsonb, pgTable, text, timestamp, unique, varchar } from "drizzle-orm/pg-core";
 import { schools } from "./core.js";
 
 export const SEAT_INVOICE_STATUSES = ["prepared", "sending", "sent", "paid", "discarded", "void"] as const;
@@ -50,6 +50,33 @@ export const schoolYearlyOrders = pgTable("school_yearly_orders", {
   check("school_yearly_orders_students_check", sql`${table.studentCount} IS NULL OR ${table.studentCount} > 0`),
 ]);
 
+/**
+ * One approved correction that lowered a sent or paid invoice: a Stripe credit
+ * note and the invoice's numbers after it. The invoice keeps its own numbers.
+ */
+export interface SeatInvoiceCredit {
+  id: string;
+  /** "issuing" until Stripe is known to have made the credit note. */
+  state: "issuing" | "issued";
+  amountCents: number;
+  studentsRemoved: number;
+  extraStudents: number;
+  monthsLeft: number;
+  yearlyCents: number;
+  totalCents: number;
+  /** Printed on the credit note. */
+  reason: string;
+  /** True for a paid invoice: the credit comes off the school's next invoice. */
+  toBalance: boolean;
+  approvedBy: string;
+  approvedAt: string;
+  issuedAt?: string;
+  /** How far the school's paid seats went down with it. */
+  seatsRemoved?: number;
+  stripeCreditNoteId?: string;
+  creditNoteUrl?: string | null;
+}
+
 /** Extra-student invoices: prepared at month end, sent only by a super admin. */
 export const schoolSeatInvoices = pgTable("school_seat_invoices", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
@@ -82,6 +109,10 @@ export const schoolSeatInvoices = pgTable("school_seat_invoices", {
   closedAt: timestamp("closed_at", { withTimezone: true }),
   // Set when a yearly payment replaced the seat count this invoice was about.
   supersededAt: timestamp("superseded_at", { withTimezone: true }),
+  // What issued credits took off, and every credit with who approved it.
+  creditedStudents: integer("credited_students").notNull().default(0),
+  creditedCents: integer("credited_cents").notNull().default(0),
+  credits: jsonb("credits").$type<SeatInvoiceCredit[]>().notNull().default([]),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, table => [
@@ -96,6 +127,9 @@ export const schoolSeatInvoices = pgTable("school_seat_invoices", {
     AND (${table.totalCents} IS NULL OR ${table.totalCents} >= 0)
     AND (${table.amountPaidCents} IS NULL OR ${table.amountPaidCents} >= 0)`),
   check("school_seat_invoices_priced_when_sent_check", sql`${table.status} IN ('prepared', 'discarded') OR ${table.totalCents} IS NOT NULL`),
+  // Never more than the invoice was for.
+  check("school_seat_invoices_credited_check", sql`${table.creditedStudents} BETWEEN 0 AND ${table.extraStudents}
+    AND ${table.creditedCents} BETWEEN 0 AND COALESCE(${table.totalCents}, 0)`),
 ]);
 
 export type SchoolYearlyOrder = typeof schoolYearlyOrders.$inferSelect;

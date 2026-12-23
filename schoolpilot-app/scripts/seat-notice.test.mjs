@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { coveredSeatsLabel, orderToConfirmLabel, overSeatsLabel, seatNoticeText, yearlyOrderText } from '../src/shared/utils/seatNotice.js';
+import { invoiceChanges, invoiceValues } from '../src/pages/super-admin/seatInvoiceValues.js';
 
 const notice = (values = {}) => ({
   seatsPaid: 200, activeStudents: 212, over: 12, invoiced: 0, beingPrepared: 0, toBill: 12, covered: 0,
@@ -53,4 +54,22 @@ test('a yearly order reads as one sentence', () => {
   assert.equal(yearlyOrderText({ products: ['PASSPILOT'], afterHours: false }, 1), 'PassPilot for 1 student, without after-hours monitoring.');
   assert.equal(yearlyOrderText({ products: ['CLASSPILOT', 'PASSPILOT'], afterHours: true }, 200),
     'ClassPilot and PassPilot for 200 students, with after-hours monitoring.');
+});
+
+test('An invoice form sends only what was changed, and a correction may go down to nothing', () => {
+  const terms = { extraStudents: 12, monthsLeft: 6, yearlyCents: 4800 };
+  const change = (values, options) => invoiceChanges(terms, { ...invoiceValues(terms), ...values }, options);
+  assert.deepEqual(change({}), {});
+  assert.deepEqual(change({ extraStudents: '5', yearly: '20.00' }), { extraStudents: 5, yearlyCents: 2000 });
+  for (const values of [{ extraStudents: '0' }, { extraStudents: '' }, { extraStudents: '1.5' }, { monthsLeft: '' }, { monthsLeft: '61' }, { yearly: '0' }, { yearly: '' }]) {
+    assert.equal(change(values), null, JSON.stringify(values));
+  }
+  const correction = { lowest: 0 };
+  assert.deepEqual(change({ extraStudents: '0' }, correction), { extraStudents: 0 });
+  assert.deepEqual(change({ yearly: '0' }, correction), { yearlyCents: 0 });
+  for (const values of [{ extraStudents: '' }, { extraStudents: '-1' }, { yearly: '' }, { yearly: '-1' }]) {
+    assert.equal(change(values, correction), null, JSON.stringify(values));
+  }
+  // A plan with no end date has no months yet, and leaving them empty is no change.
+  assert.deepEqual(invoiceChanges({ ...terms, monthsLeft: null }, invoiceValues({ ...terms, monthsLeft: null })), {});
 });

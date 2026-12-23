@@ -415,7 +415,7 @@ Use the current shared pricing sources for per-student tiers. `perStudentRateDol
 
 **Invoice flow** Super admins send manual invoices from SchoolDetail page → `POST /super-admin/schools/:id/send-invoice` → creates per-product Stripe line items + discount → Stripe emails the school → school pays via hosted invoice → `invoice.paid` webhook activates school and extends product license expiry.
 
-**Extra students** A school over its paid seats is told and never blocked. At each month end the worker prepares an extras invoice, which a super admin sends or discards. It is priced from the school's recorded yearly order. See [extra students over the paid seats](docs/SCHOOL_SEAT_BILLING.md).
+**Extra students** A school over its paid seats is told and never blocked. At each month end the worker prepares an extras invoice, which a super admin sends or discards. It is priced from the school's recorded yearly order. A super admin can lower a sent or paid one with a Stripe credit note, or cancel an unpaid one. See [extra students over the paid seats](docs/SCHOOL_SEAT_BILLING.md).
 
 **Webhook Events Handled** (`src/routes/admin/billing.ts`). An extras invoice only adds seats when paid, and never touches the plan:
 - `checkout.session.completed` — records the payment for manual review; does not change the plan (self-serve checkout was removed, plans activate through invoices)
