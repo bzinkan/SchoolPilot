@@ -459,11 +459,11 @@ run "school_seat_billing_target" {
   }
   assert {
     condition = (
-      length(local.rls_post_expand_tables) == 144 &&
-      length(local.rls_configured_tables) == 144 &&
-      toset(local.rls_configured_tables) == toset(concat(local.rls_registry.inventories.classpilotAppsPostExpand.tables, ["school_seat_overages", "school_seat_invoices"])) &&
+      length(local.rls_post_expand_tables) == 145 &&
+      length(local.rls_configured_tables) == 145 &&
+      toset(local.rls_configured_tables) == toset(concat(local.rls_registry.inventories.classpilotAppsPostExpand.tables, ["school_seat_overages", "school_seat_invoices", "school_yearly_orders"])) &&
       toset(local.rls_post_expand_tables) == toset(local.rls_configured_tables)
     )
-    error_message = "The current seat billing inventory must preserve the historical 142 tables and append only the two seat billing tables."
+    error_message = "The current seat billing inventory must preserve the historical 142 tables and append only the three seat billing tables."
   }
 }

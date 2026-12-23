@@ -12,31 +12,35 @@ export const MINIMUM_INVOICE_CENTS = 50;
 /** Stripe's largest invoice amount. */
 export const MAXIMUM_INVOICE_CENTS = 99_999_999;
 
+/** What a school's yearly price is made of, besides its students. */
+export interface SeatOrder {
+  /** Every app the school bought, live or not. */
+  products: ProductKey[];
+  afterHours: boolean;
+}
+
 /**
  * What extra students add to a school's yearly price: the yearly invoice with
  * them less the yearly invoice without them. Both come from calculateInvoice, so
- * the yearly minimum and the one-app cap apply and the answer can be 0. Null
- * when the school's apps are not known.
+ * the yearly minimum and the one-app cap apply and the answer can be 0.
  */
 export function extraSeatsYearlyCents(input: {
-  products: readonly ProductKey[];
+  order: SeatOrder;
   coveredStudents: number;
   extraStudents: number;
-  includeAfterHours: boolean;
-}): number | null {
-  if (input.products.length === 0) return null;
-  const yearly = (students: number) => calculateInvoice([...input.products], students, {
-    has24x7Monitoring: input.includeAfterHours,
+}): number {
+  const yearly = (students: number) => calculateInvoice(input.order.products, students, {
+    has24x7Monitoring: input.order.afterHours,
   }).totalCents;
   return Math.max(0, yearly(input.coveredStudents + input.extraStudents) - yearly(input.coveredStudents));
 }
 
-/** The months left of a yearly price. Null until both numbers are known. */
+/** The months left of a yearly price. Null until the months are known. */
 export function seatInvoiceTotalCents(input: {
-  yearlyCents: number | null;
+  yearlyCents: number;
   monthsLeft: number | null;
 }): number | null {
-  if (input.yearlyCents === null || input.monthsLeft === null) return null;
+  if (input.monthsLeft === null) return null;
   return Math.round((input.yearlyCents * input.monthsLeft) / 12);
 }
 
@@ -46,7 +50,8 @@ export interface SeatCountInput {
   activeStudents: number;
   extrasBilled: number;
   extrasPrepared: number;
-  products: ProductKey[];
+  /** What the school bought for the year, or null until someone confirms it. */
+  order: SeatOrder | null;
   /** Months the next month end would bill for, or null without an end date. */
   monthsLeft: number | null;
 }
@@ -54,9 +59,14 @@ export interface SeatCountInput {
 export interface SeatCounts extends SeatCountInput {
   /**
    * Active students beyond the paid seats, without those that cost nothing more.
-   * Always 0 without a recorded payment.
+   * Always 0 without a recorded payment or a confirmed order.
    */
   over: number;
+  /**
+   * Active students beyond the paid seats of a school whose yearly order is not
+   * confirmed. Nothing can be said about their price, so nothing is billed.
+   */
+  awaitingOrder: number;
   /** Extra students no invoice covers yet. */
   extrasToBill: number;
   /** Extra students the yearly price already covers, such as at the one-app cap. */
@@ -69,13 +79,15 @@ export interface SeatCounts extends SeatCountInput {
  */
 export function countSeats(input: SeatCountInput): SeatCounts {
   const seatsPaid = input.hasRecordedPayment ? input.seatsPaid : null;
-  if (seatsPaid === null) return { ...input, over: 0, extrasToBill: 0, extrasAtNoCost: 0 };
+  const nothing = { ...input, over: 0, awaitingOrder: 0, extrasToBill: 0, extrasAtNoCost: 0 };
+  if (seatsPaid === null) return nothing;
   const beyond = Math.max(0, input.activeStudents - seatsPaid);
+  if (input.order === null) return { ...nothing, awaitingOrder: beyond };
   const coveredStudents = seatsPaid + input.extrasBilled + input.extrasPrepared;
   const uncovered = Math.max(0, input.activeStudents - coveredStudents);
-  const free = uncovered > 0 && costsNothing(input, coveredStudents, uncovered);
+  const free = uncovered > 0 && costsNothing(input.order, input.monthsLeft, coveredStudents, uncovered);
   return {
-    ...input,
+    ...nothing,
     over: beyond - (free ? uncovered : 0),
     extrasToBill: free ? 0 : uncovered,
     extrasAtNoCost: free ? uncovered : 0,
@@ -83,13 +95,16 @@ export function countSeats(input: SeatCountInput): SeatCounts {
 }
 
 /** True when there is nothing to bill, or less than Stripe can collect. */
-function costsNothing(input: SeatCountInput, coveredStudents: number, extraStudents: number): boolean {
-  const yearlyCents = extraSeatsYearlyCents({
-    products: input.products, coveredStudents, extraStudents, includeAfterHours: false,
-  });
-  if (yearlyCents === null || yearlyCents === 0) return yearlyCents === 0;
-  if (input.monthsLeft === null || input.monthsLeft <= MONTHS_LEFT_TO_RENEWAL) return false;
-  return seatInvoiceTotalCents({ yearlyCents, monthsLeft: input.monthsLeft })! < MINIMUM_INVOICE_CENTS;
+function costsNothing(
+  order: SeatOrder,
+  monthsLeft: number | null,
+  coveredStudents: number,
+  extraStudents: number
+): boolean {
+  const yearlyCents = extraSeatsYearlyCents({ order, coveredStudents, extraStudents });
+  if (yearlyCents === 0) return true;
+  if (monthsLeft === null || monthsLeft <= MONTHS_LEFT_TO_RENEWAL) return false;
+  return seatInvoiceTotalCents({ yearlyCents, monthsLeft })! < MINIMUM_INVOICE_CENTS;
 }
 
 export function monthOf(localDate: string): string {
@@ -141,8 +156,10 @@ export function dueBillingMonth(input: {
   return overSinceMonth <= previous && !alreadyClosed(previous) ? previous : null;
 }
 
+/** The known apps in a stored list, always in the same order. */
 export function parseSeatProducts(products: string): ProductKey[] {
-  return products.split(",").filter((product): product is ProductKey => Object.hasOwn(PRODUCT_PRICING, product));
+  const listed = new Set(products.split(","));
+  return (Object.keys(PRODUCT_PRICING) as ProductKey[]).filter((product) => listed.has(product));
 }
 
 interface SeatTerm {

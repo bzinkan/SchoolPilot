@@ -5,7 +5,7 @@ import pg from "pg";
 import { schoolPilot27ExpandMigrations } from "../src/db/migrations27.js";
 import { SCHOOL_SEAT_BILLING_SQL, schoolSeatBillingMigration } from "../src/db/schoolSeatBillingMigration.js";
 
-const TABLES = ["school_seat_invoices", "school_seat_overages"];
+const TABLES = ["school_seat_invoices", "school_seat_overages", "school_yearly_orders"];
 
 test("seat billing migration is an additive expand migration with a verified checksum", () => {
   assert.equal(schoolSeatBillingMigration.mode, "transactional");
@@ -23,7 +23,8 @@ test("seat billing migration repeats safely and isolates schools under a non-own
   const schema = `seat_billing_${tag}`;
   const role = `seat_billing_rls_${tag}`;
   const schools: [string, string] = [randomUUID(), randomUUID()];
-  const insertInvoice = "INSERT INTO school_seat_invoices(school_id,billing_month,seats_paid,active_students,covered_students,extra_students) VALUES($1,$2,200,212,200,$3)";
+  const insertInvoice = "INSERT INTO school_seat_invoices(school_id,billing_month,seats_paid,active_students,products,covered_students,extra_students,yearly_cents,include_after_hours) VALUES($1,$2,200,212,'PASSPILOT',200,$3,4800,false)";
+  const insertOrder = "INSERT INTO school_yearly_orders(school_id,source,stripe_invoice_id,products,student_count,after_hours) VALUES($1,$2,$3,'PASSPILOT',$4,false)";
   try {
     await client.query("BEGIN");
     await client.query(`CREATE SCHEMA ${schema}; SET LOCAL search_path TO ${schema}, public`);
@@ -33,6 +34,7 @@ test("seat billing migration repeats safely and isolates schools under a non-own
     for (const school of schools) {
       await client.query("INSERT INTO school_seat_overages(school_id,over_since) VALUES($1,now())", [school]);
       await client.query(insertInvoice, [school, "2026-11", 12]);
+      await client.query(insertOrder, [school, "invoice", "in_first", 200]);
     }
     await schoolSeatBillingMigration.apply(client);
     for (const table of TABLES) {
@@ -50,7 +52,7 @@ test("seat billing migration repeats safely and isolates schools under a non-own
       finally { await client.query("ROLLBACK TO SAVEPOINT expected_failure"); }
     };
 
-    await context.test("both tables force the policy and deny unscoped reads", async () => {
+    await context.test("every table forces the policy and deny unscoped reads", async () => {
       const policies = await client.query("SELECT c.relname,c.relrowsecurity,c.relforcerowsecurity,p.polqual IS NOT NULL AS using_policy,p.polwithcheck IS NOT NULL AS check_policy FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace JOIN pg_policy p ON p.polrelid=c.oid WHERE n.nspname=$1 AND p.polname='tenant_isolation' ORDER BY c.relname", [schema]);
       assert.deepEqual(policies.rows, TABLES.map((relname) => ({ relname, relrowsecurity: true, relforcerowsecurity: true, using_policy: true, check_policy: true })));
       for (const table of TABLES) assert.equal((await client.query(`SELECT * FROM ${table}`)).rowCount, 0);
@@ -60,10 +62,11 @@ test("seat billing migration repeats safely and isolates schools under a non-own
       await client.query("SELECT set_config('app.school_id',$1,true)", [schools[0]]);
       for (const table of TABLES) {
         assert.deepEqual((await client.query(`SELECT school_id FROM ${table}`)).rows, [{ school_id: schools[0] }]);
-        assert.equal((await client.query(`UPDATE ${table} SET updated_at=now() WHERE school_id=$1`, [schools[1]])).rowCount, 0);
+        assert.equal((await client.query(`UPDATE ${table} SET school_id=school_id WHERE school_id=$1`, [schools[1]])).rowCount, 0);
         await rejected("42501", `UPDATE ${table} SET school_id=$1 WHERE school_id=$2`, [schools[1], schools[0]]);
       }
       await rejected("42501", insertInvoice, [schools[1], "2026-12", 3]);
+      await rejected("42501", insertOrder, [schools[1], "invoice", "in_second", 200]);
     });
 
     await context.test("the database holds one invoice a month and refuses impossible rows", async () => {
@@ -75,6 +78,13 @@ test("seat billing migration repeats safely and isolates schools under a non-own
       // An invoice cannot be sent before it has a total.
       await rejected("23514", "UPDATE school_seat_invoices SET status='sent' WHERE school_id=$1", [schools[0]]);
       await rejected("23514", "UPDATE school_seat_overages SET closed_month='November' WHERE school_id=$1", [schools[0]]);
+      // One yearly invoice is one order, and only a super admin has none.
+      await rejected("23505", insertOrder, [schools[0], "invoice", "in_first", 200]);
+      await rejected("23514", insertOrder, [schools[0], "invoice", null, 200]);
+      await rejected("23514", insertOrder, [schools[0], "super_admin", "in_other", 200]);
+      await rejected("23514", insertOrder, [schools[0], "super_admin", null, 0]);
+      await client.query(insertOrder, [schools[0], "super_admin", null, 200]);
+      await client.query(insertOrder, [schools[0], "super_admin", null, 210]);
     });
   } finally { await client.query("ROLLBACK").catch(() => {}); await client.end(); }
 });

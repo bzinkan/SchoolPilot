@@ -101,14 +101,14 @@ function ciAllowlist(): string[] {
 describe("semantic RLS registry", () => {
   it("seat billing appends one complete reviewed bundle after the immutable app button inventory", () => {
     const target = registry.inventories.schoolSeatBillingPostExpand;
-    const tables = ["school_seat_overages", "school_seat_invoices"];
+    const tables = ["school_seat_overages", "school_seat_invoices", "school_yearly_orders"];
     assert.deepEqual(target.tables, [...registry.inventories.classpilotAppsPostExpand.tables, ...tables]);
-    assert.equal(target.count, 144);
+    assert.equal(target.count, 145);
     assert.equal(target.sha256, sha256(target.tables));
     assert.deepEqual(registry.reviewedEnablementRequests.schoolSeatBilling, tables);
     assert.deepEqual(RLS_CURRENT_PRODUCTION_TABLES, target.tables);
     assert.equal(isReviewedRlsEnforcementRequest(tables), true);
-    assert.equal(isReviewedRlsEnforcementRequest(tables.slice(0, 1)), false);
+    assert.equal(isReviewedRlsEnforcementRequest(tables.slice(0, 2)), false);
     assert.equal(isReviewedRlsEnforcementRequest([...tables].reverse()), false);
   });
   it("app buttons append one complete reviewed bundle after the immutable Today schedule inventory", () => {

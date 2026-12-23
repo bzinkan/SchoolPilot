@@ -74,9 +74,9 @@ function environmentValue(definition: ReturnType<typeof taskDefinition>, name: s
 }
 
 describe("one-release RLS table enablement", () => {
-  it("seat billing admits both reviewed tables together on API and worker", () => {
+  it("seat billing admits its reviewed tables together on API and worker", () => {
     const previous = rlsRegistry.inventories.classpilotAppsPostExpand.tables;
-    const tables = ["school_seat_overages", "school_seat_invoices"];
+    const tables = ["school_seat_overages", "school_seat_invoices", "school_yearly_orders"];
     assert.deepEqual(rlsRegistry.reviewedEnablementRequests.schoolSeatBilling, tables);
     const table = tables.join(",");
     const api = taskDefinition("api", previous), worker = taskDefinition("scheduler-worker", previous);
@@ -85,7 +85,7 @@ describe("one-release RLS table enablement", () => {
     for (const candidate of candidates) addReviewedRlsTable(candidate.taskDefinition, { containerName: candidate.containerName, table });
     verifyEnabledRlsCandidates({ taskDefinitions: candidates, table, expectedPreviousTables: previous });
     assert.deepEqual(environmentValue(api, "RLS_ENABLED_TABLES")?.split(","), rlsRegistry.inventories.schoolSeatBillingPostExpand.tables);
-    for (const incomplete of [tables[0], tables[1], [...tables].reverse().join(",")]) {
+    for (const incomplete of [tables[0], tables.slice(0, 2).join(","), [...tables].reverse().join(",")]) {
       assert.throws(() => addReviewedRlsTable(taskDefinition("api", previous), { containerName: "api", table: incomplete }), /reviewed/);
     }
   });

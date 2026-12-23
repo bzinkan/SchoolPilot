@@ -20,6 +20,7 @@ import { automaticClassroomReviewIdentity, automaticFlightPathContainsClassroom,
 import type { HeartbeatScreenshotOwnerRow } from "./classpilotHeartbeatScreenshotEvidence.js";
 import { recordUsageCapacityCounter } from "./usageCapacityDiagnostics.js";
 import { supersedeOpenSeatInvoices } from "./schoolSeats.js";
+import { recordPaidOrder, yearlyInvoiceWasApplied } from "./schoolYearlyOrders.js";
 import { recordRuntimePerformanceCounter } from "./runtimePerformanceMetrics.js";
 import { announceSharedRecordAccessChanged } from "../realtime/sharedRecordAccess.js";
 import { finalizeClassTools } from "./classpilotToolsLifecycle.js";
@@ -1287,6 +1288,10 @@ export type ApplySchoolBillingPaymentOptions = {
   products?: string[];
   stripeCustomerId?: string | null;
   stripeSubscriptionId?: string | null;
+  /** The paid yearly invoice. Applied once, however often Stripe repeats it. */
+  stripeInvoiceId?: string;
+  /** Whether that invoice included after-hours monitoring; null when it does not say. */
+  afterHours?: boolean | null;
 };
 
 /**
@@ -1296,7 +1301,7 @@ export type ApplySchoolBillingPaymentOptions = {
  */
 export async function applySchoolBillingPayment(
   options: ApplySchoolBillingPaymentOptions
-): Promise<{ school: School; updatedLicenseCount: number } | undefined> {
+): Promise<{ school: School; updatedLicenseCount: number; alreadyApplied?: true } | undefined> {
   if (!(options.paidThrough instanceof Date) || !Number.isFinite(options.paidThrough.getTime())) {
     throw new Error("paidThrough must be a valid date");
   }
@@ -1313,6 +1318,9 @@ export async function applySchoolBillingPayment(
       .limit(1)
       .for("update");
     if (!lockedSchool) return undefined;
+    if (options.stripeInvoiceId && await yearlyInvoiceWasApplied(tx, options.schoolId, options.stripeInvoiceId)) {
+      return { school: lockedSchool, updatedLicenseCount: 0, alreadyApplied: true as const };
+    }
     await takePasspilotClassLock(tx, options.schoolId);
 
     const lockedLicenses = productsToLock.length > 0
@@ -1409,6 +1417,15 @@ export async function applySchoolBillingPayment(
     if (!savedSchool) return undefined;
     if (options.studentCount && options.studentCount > 0) {
       await supersedeOpenSeatInvoices(tx, options.schoolId, now);
+    }
+    if (options.stripeInvoiceId) {
+      await recordPaidOrder(tx, "invoice", {
+        schoolId: options.schoolId,
+        stripeInvoiceId: options.stripeInvoiceId,
+        products,
+        studentCount: options.studentCount && options.studentCount > 0 ? options.studentCount : null,
+        afterHours: options.afterHours ?? null,
+      });
     }
 
     let updatedLicenseCount = 0;

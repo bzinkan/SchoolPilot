@@ -19,6 +19,37 @@ export const schoolSeatOverages = pgTable("school_seat_overages", {
   check("school_seat_overages_closed_month_check", sql`${table.closedMonth} IS NULL OR ${table.closedMonth} ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'`),
 ]);
 
+export const YEARLY_ORDER_SOURCES = ["invoice", "onboarding", "super_admin"] as const;
+export type YearlyOrderSource = (typeof YEARLY_ORDER_SOURCES)[number];
+
+/**
+ * What a school bought for the year, newest row last: one for each paid yearly
+ * invoice and one each time a super admin confirms or corrects it. The newest
+ * row prices the school's extra students.
+ */
+export const schoolYearlyOrders = pgTable("school_yearly_orders", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  schoolId: text("school_id").notNull().references(() => schools.id),
+  source: text("source").$type<YearlyOrderSource>().notNull(),
+  // The paid invoice. One that is here already is a repeated Stripe event.
+  stripeInvoiceId: text("stripe_invoice_id"),
+  // Every app bought, live or not.
+  products: text("products").notNull(),
+  studentCount: integer("student_count"),
+  // NULL when the invoice does not say: a super admin has to confirm it.
+  afterHours: boolean("after_hours"),
+  recordedBy: text("recorded_by"),
+  // The time of the insert, not of the transaction, which may have waited for
+  // the school's lock behind a newer one.
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().default(sql`clock_timestamp()`),
+}, table => [
+  unique("school_yearly_orders_school_invoice_unique").on(table.schoolId, table.stripeInvoiceId),
+  index("school_yearly_orders_newest_idx").on(table.schoolId, table.createdAt),
+  check("school_yearly_orders_source_check", sql`${table.source} IN ('invoice', 'onboarding', 'super_admin')`),
+  check("school_yearly_orders_invoice_check", sql`(${table.source} = 'super_admin') = (${table.stripeInvoiceId} IS NULL)`),
+  check("school_yearly_orders_students_check", sql`${table.studentCount} IS NULL OR ${table.studentCount} > 0`),
+]);
+
 /** Extra-student invoices: prepared at month end, sent only by a super admin. */
 export const schoolSeatInvoices = pgTable("school_seat_invoices", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
@@ -29,15 +60,15 @@ export const schoolSeatInvoices = pgTable("school_seat_invoices", {
   seatsPaid: integer("seats_paid").notNull(),
   activeStudents: integer("active_students").notNull(),
   planEndsAt: timestamp("plan_ends_at", { withTimezone: true }),
-  products: text("products").notNull().default(""),
+  products: text("products").notNull(),
   // Students already paid for or billed. The extras are priced on top of these.
   coveredStudents: integer("covered_students").notNull(),
   extraStudents: integer("extra_students").notNull(),
   // NULL when the plan has no end date: a super admin fills it in.
   monthsLeft: integer("months_left"),
   // What the extras add to the yearly price, from calculateInvoice.
-  yearlyCents: integer("yearly_cents"),
-  includeAfterHours: boolean("include_after_hours").notNull().default(false),
+  yearlyCents: integer("yearly_cents").notNull(),
+  includeAfterHours: boolean("include_after_hours").notNull(),
   totalCents: integer("total_cents"),
   revision: integer("revision").notNull().default(1),
   stripeInvoiceId: text("stripe_invoice_id"),
@@ -61,10 +92,11 @@ export const schoolSeatInvoices = pgTable("school_seat_invoices", {
   check("school_seat_invoices_status_check", sql`${table.status} IN ('prepared', 'sending', 'sent', 'paid', 'discarded', 'void')`),
   check("school_seat_invoices_amounts_check", sql`${table.coveredStudents} >= 0 AND ${table.extraStudents} > 0 AND ${table.revision} > 0 AND ${table.sendAttempt} >= 0
     AND (${table.monthsLeft} IS NULL OR ${table.monthsLeft} BETWEEN 1 AND 60)
-    AND (${table.yearlyCents} IS NULL OR ${table.yearlyCents} >= 0)
+    AND ${table.yearlyCents} >= 0
     AND (${table.totalCents} IS NULL OR ${table.totalCents} >= 0)
     AND (${table.amountPaidCents} IS NULL OR ${table.amountPaidCents} >= 0)`),
   check("school_seat_invoices_priced_when_sent_check", sql`${table.status} IN ('prepared', 'discarded') OR ${table.totalCents} IS NOT NULL`),
 ]);
 
+export type SchoolYearlyOrder = typeof schoolYearlyOrders.$inferSelect;
 export type SchoolSeatInvoice = typeof schoolSeatInvoices.$inferSelect;

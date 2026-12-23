@@ -1,5 +1,7 @@
 const students = (count) => `${count} extra ${count === 1 ? 'student' : 'students'}`;
 
+export const SEAT_INVOICES_QUERY_KEY = 'super-admin-seat-invoices';
+
 /** The school's notice in words. Counts and what happens next, never a price. */
 export function seatNoticeText(notice) {
   if (!notice || !(notice.over > 0)) return null;
@@ -31,6 +33,19 @@ export function overSeatsLabel(seats) {
     ? ` since ${new Date(seats.overSince).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}`
     : '';
   return `${seats.over} over${since}`;
+}
+
+/** Students beyond the seats of a school whose yearly order nobody confirmed. */
+export function orderToConfirmLabel(seats) {
+  return seats?.awaitingOrder > 0 ? `${seats.awaitingOrder} above ${seats.seatsPaid} seats: confirm its yearly order` : null;
+}
+
+const APP_NAMES = { CLASSPILOT: 'ClassPilot', PASSPILOT: 'PassPilot', GOPILOT: 'GoPilot' };
+
+/** "ClassPilot and PassPilot for 200 students, with after-hours monitoring." */
+export function yearlyOrderText(order, studentsPaidFor) {
+  const apps = new Intl.ListFormat('en-US').format(order.products.map((product) => APP_NAMES[product]));
+  return `${apps} for ${studentsPaidFor} ${studentsPaidFor === 1 ? 'student' : 'students'}, ${order.afterHours ? 'with' : 'without'} after-hours monitoring.`;
 }
 
 /** Extra students that add nothing to the yearly price, for the super admin. */

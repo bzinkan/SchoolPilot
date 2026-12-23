@@ -33,7 +33,8 @@ import {
   createStaffIdentityForSchool,
   sendStaffIdentityError,
 } from "../../services/staffIdentity.js";
-import { countPreparedSeatInvoices, getSchoolSeats, listSchoolSeats, type SchoolSeats } from "../../services/schoolSeats.js";
+import { countPreparedSeatInvoices, getSchoolSeats, listOrdersToConfirm, listSchoolSeats, type SchoolSeats } from "../../services/schoolSeats.js";
+import { getYearlyOrder } from "../../services/schoolYearlyOrders.js";
 import { stopMailpilotMonitoringForSchool } from "../../services/mailpilotProvisioning.js";
 import { isValidMicrosoftTenantId } from "../../services/microsoftSignIn.js";
 import { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand } from "@aws-sdk/client-s3";
@@ -61,8 +62,8 @@ const auth = [authenticate, requireSuperAdmin, bindTenantContext] as const;
 
 function seatSummary(seats: SchoolSeats | undefined) {
   if (!seats) return null;
-  const { seatsPaid, activeStudents, over, overSince, extrasBilled, extrasPrepared, extrasToBill, extrasAtNoCost, hasRecordedPayment } = seats;
-  return { seatsPaid, activeStudents, over, overSince, extrasBilled, extrasPrepared, extrasToBill, extrasAtNoCost, hasRecordedPayment };
+  const { seatsPaid, activeStudents, over, overSince, awaitingOrder, extrasBilled, extrasPrepared, extrasToBill, extrasAtNoCost, hasRecordedPayment } = seats;
+  return { seatsPaid, activeStudents, over, overSince, awaitingOrder, extrasBilled, extrasPrepared, extrasToBill, extrasAtNoCost, hasRecordedPayment };
 }
 
 const TAX_CERT_BUCKET = process.env.TAX_CERT_BUCKET || "schoolpilot-documents";
@@ -87,6 +88,7 @@ router.get("/stats", ...auth, async (req, res, next) => {
     const suspended = schools.filter((s) => s.status === "suspended").length;
     const pendingInquiries = (await getSchoolInquiries({ status: "pending" })).length;
     const preparedSeatInvoices = await countPreparedSeatInvoices();
+    const ordersToConfirm = (await listOrdersToConfirm()).length;
 
     let totalStudents = 0;
     for (const school of schools) {
@@ -100,6 +102,7 @@ router.get("/stats", ...auth, async (req, res, next) => {
       totalStudents,
       pendingInquiries,
       preparedSeatInvoices,
+      ordersToConfirm,
     });
   } catch (err) {
     next(err);
@@ -360,12 +363,13 @@ router.get("/schools/:id", ...auth, async (req, res, next) => {
       return res.status(404).json({ error: "School not found" });
     }
 
-    const [memberships, students, licenses, schoolSettings, seats] = await Promise.all([
+    const [memberships, students, licenses, schoolSettings, seats, yearlyOrder] = await Promise.all([
       getMembershipsBySchool(school.id),
       getStudentsBySchool(school.id),
       getProductLicenses(school.id),
       getSettingsForSchool(school.id),
       getSchoolSeats(school.id),
+      getYearlyOrder(school.id),
     ]);
 
     // Flatten membership + user data so the frontend can read email/displayName directly
@@ -394,6 +398,7 @@ router.get("/schools/:id", ...auth, async (req, res, next) => {
       staff: memberships.map(flattenMembership),
       studentCount: students.length,
       seats: seatSummary(seats),
+      yearlyOrder,
       products,
       productLicenses: licenses,
       schoolHours: {
@@ -434,7 +439,19 @@ router.patch("/schools/:id", ...auth, async (req, res, next) => {
     if (billingEmail !== undefined) data.billingEmail = billingEmail;
     if (schoolTimezone !== undefined) data.schoolTimezone = schoolTimezone;
     if (maxStudents !== undefined) data.maxStudents = maxStudents;
-    if (maxLicenses !== undefined) data.maxLicenses = maxLicenses;
+    if (maxLicenses !== undefined) {
+      const current = await getSchoolById(id);
+      // Once a school has paid, payments and its confirmed yearly order set the
+      // seats. A form opened before a payment must not put the old number back.
+      if (current?.lastPaymentDate) {
+        if (maxLicenses !== current.maxLicenses) {
+          return res.status(409).json({
+            error: "This school has paid, so its seats are changed under Yearly order. Reload the page first.",
+            code: "PAID_SEATS",
+          });
+        }
+      } else data.maxLicenses = maxLicenses;
+    }
     if (planTier !== undefined) {
       if (!["basic", "pro", "enterprise"].includes(planTier)) {
         return res.status(400).json({ error: "planTier must be basic, pro, or enterprise", code: "INVALID_PLAN_TIER" });

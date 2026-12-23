@@ -2893,8 +2893,8 @@
       ]
     },
     "schoolSeatBillingPostExpand": {
-      "count": 144,
-      "sha256": "7462511a5a81e48456a33b92c617db45eb29854ca99fe9ef5527979d6b613a45",
+      "count": 145,
+      "sha256": "8043f192c1d9d3502a45cd2947d0d3e0c86917bc6105de685046bfa547d8882d",
       "tables": [
         "activity_log",
         "audit_logs",
@@ -3039,7 +3039,8 @@
         "classpilot_app_buttons",
         "classpilot_app_button_preferences",
         "school_seat_overages",
-        "school_seat_invoices"
+        "school_seat_invoices",
+        "school_yearly_orders"
       ]
     }
   },
@@ -3244,7 +3245,8 @@
     ],
     "schoolSeatBilling": [
       "school_seat_overages",
-      "school_seat_invoices"
+      "school_seat_invoices",
+      "school_yearly_orders"
     ]
   },
   "semanticExceptions": {

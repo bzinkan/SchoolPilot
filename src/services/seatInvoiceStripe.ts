@@ -142,7 +142,7 @@ async function claimForSending(id: string, revision: number): Promise<ClaimedInv
     }
     const totalCents = seatInvoiceTotalCents(invoice);
     if (totalCents === null) {
-      throw new SeatInvoiceError(400, "NOT_PRICED", "Fill in the months left and the yearly price first");
+      throw new SeatInvoiceError(400, "NOT_PRICED", "Fill in the months left first");
     }
     if (totalCents < MINIMUM_INVOICE_CENTS) {
       throw new SeatInvoiceError(400, "TOTAL_TOO_SMALL", "Stripe does not collect invoices under $0.50");
@@ -248,7 +248,7 @@ async function createDraft(stripe: Stripe, { invoice, school }: ClaimedInvoice):
     },
     quantity: 1,
     description: `${extraStudents} extra ${extraStudents === 1 ? "student" : "students"}`
-      + ` (${coveredStudents + extraStudents} instead of ${coveredStudents}): ${covers.join(", ") || "SchoolPilot"},`
+      + ` (${coveredStudents + extraStudents} instead of ${coveredStudents}): ${covers.join(", ")},`
       + ` ${monthsLeft} ${monthsLeft === 1 ? "month" : "months"} left on the yearly plan`,
   }, { idempotencyKey: `${key}:extras` });
   return draftId;

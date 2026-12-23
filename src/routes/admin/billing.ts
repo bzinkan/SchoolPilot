@@ -11,6 +11,7 @@ import { calculateInvoice, PRODUCT_PRICING, type ProductKey } from "../../config
 import { issueAnnualInvoice, issueOnboardingRenewal, receiveOnboardingPayment } from "../../services/onboardingBilling.js";
 import { OnboardingError } from "../../services/onboardingPolicy.js";
 import { recordSeatInvoiceEvent, seatInvoiceReference } from "../../services/seatInvoiceStripe.js";
+import { AFTER_HOURS_METADATA_KEY, afterHoursFromMetadata } from "../../services/schoolYearlyOrders.js";
 import { getStripe } from "../../services/stripeClient.js";
 
 const router = Router();
@@ -110,7 +111,7 @@ router.post(
             // Set plan tier based on product count
             const planTier = products.length >= 3 ? "enterprise" : products.length >= 2 ? "pro" : "basic";
 
-            await applySchoolBillingPayment({
+            const applied = await applySchoolBillingPayment({
               schoolId,
               paidThrough: activeUntil,
               amountPaid,
@@ -119,7 +120,11 @@ router.post(
               studentCount: studentCount || undefined,
               stripeSubscriptionId: String(("subscription" in invoice && invoice.subscription) || invoice.id),
               products,
+              stripeInvoiceId: invoice.id,
+              afterHours: afterHoursFromMetadata(invoice.metadata),
             });
+            // Stripe repeats events. The first one did all of this.
+            if (applied?.alreadyApplied) break;
 
             await logAudit({
               schoolId,
@@ -285,6 +290,7 @@ router.post(
           schoolName: school.name, customerId, pricing, daysUntilDue,
           metadata: {
             schoolId: school.id, studentCount: String(studentCount), products: invoiceProducts.join(","),
+            [AFTER_HOURS_METADATA_KEY]: has24x7Monitoring ? "yes" : "no",
           },
         });
       }

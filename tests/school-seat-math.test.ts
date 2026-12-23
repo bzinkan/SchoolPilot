@@ -14,7 +14,7 @@ import {
 const NEW_YORK = "America/New_York";
 const counts = (input: Partial<Parameters<typeof countSeats>[0]> = {}) => countSeats({
   hasRecordedPayment: true, seatsPaid: 200, activeStudents: 212, extrasBilled: 0, extrasPrepared: 0,
-  products: ["PASSPILOT"], monthsLeft: 7, ...input,
+  order: { products: ["PASSPILOT"], afterHours: false }, monthsLeft: 7, ...input,
 });
 
 describe("school seat counts", () => {
@@ -48,9 +48,21 @@ describe("school seat counts", () => {
     assert.deepEqual(summary({ seatsPaid: 800, activeStudents: 1010 }), [210, 210, 0]);
     // 60 billed up to the cap, 50 more inside it.
     assert.deepEqual(summary({ seatsPaid: 740, activeStudents: 850, extrasBilled: 60 }), [60, 0, 50]);
-    // Two apps have no cap, and a school with no known app needs a price by hand.
-    assert.deepEqual(summary({ seatsPaid: 800, activeStudents: 850, products: ["CLASSPILOT", "PASSPILOT"] }), [50, 50, 0]);
-    assert.deepEqual(summary({ seatsPaid: 800, activeStudents: 850, products: [] }), [50, 50, 0]);
+    // Two apps have no cap, and neither does after-hours monitoring.
+    const inside = { seatsPaid: 800, activeStudents: 850 };
+    assert.deepEqual(summary({ ...inside, order: { products: ["CLASSPILOT", "PASSPILOT"], afterHours: false } }), [50, 50, 0]);
+    assert.deepEqual(summary({ ...inside, order: { products: ["PASSPILOT"], afterHours: true } }), [50, 50, 0]);
+  });
+
+  it("says only that the order has to be confirmed while nobody knows what the school bought", () => {
+    const summary = (input: Parameters<typeof counts>[0]) => {
+      const { over, extrasToBill, extrasAtNoCost, awaitingOrder } = counts({ order: null, ...input });
+      return [over, extrasToBill, extrasAtNoCost, awaitingOrder];
+    };
+    assert.deepEqual(summary({}), [0, 0, 0, 12]);
+    assert.deepEqual(summary({ activeStudents: 200 }), [0, 0, 0, 0]);
+    assert.deepEqual(summary({ hasRecordedPayment: false, seatsPaid: 100 }), [0, 0, 0, 0]);
+    assert.equal(counts().awaitingOrder, 0);
   });
 
   it("covers students whose share is too small for Stripe to collect", () => {
@@ -116,8 +128,8 @@ describe("extra student prices", () => {
     from: number,
     to: number,
     products: Parameters<typeof calculateInvoice>[0] = ["PASSPILOT"],
-    includeAfterHours = false
-  ) => extraSeatsYearlyCents({ products, coveredStudents: from, extraStudents: to - from, includeAfterHours });
+    afterHours = false
+  ) => extraSeatsYearlyCents({ order: { products, afterHours }, coveredStudents: from, extraStudents: to - from });
 
   it("charges the difference between the two yearly prices", () => {
     assert.equal(added(200, 212), 12 * 400);
@@ -129,7 +141,6 @@ describe("extra student prices", () => {
     assert.equal(added(1000, 1012), 12 * 300);
     assert.equal(added(800, 850, ["CLASSPILOT", "PASSPILOT"]), 50 * 500);
     assert.equal(added(800, 850, ["CLASSPILOT", "GOPILOT", "PASSPILOT"]), 50 * 600);
-    assert.equal(added(800, 850, []), null);
   });
 
   it("comes to the yearly price itself, however the students are split over months", () => {
@@ -137,22 +148,21 @@ describe("extra student prices", () => {
       for (const has24x7Monitoring of [false, true]) {
         const yearly = (students: number) => calculateInvoice([...products], students, { has24x7Monitoring }).totalCents;
         const steps = [10, 20, 30, 740, 800, 850, 999, 1000, 1010];
-        const extras = steps.slice(1).reduce((sum, to, index) => sum + added(steps[index]!, to, [...products], has24x7Monitoring)!, 0);
+        const extras = steps.slice(1).reduce((sum, to, index) => sum + added(steps[index]!, to, [...products], has24x7Monitoring), 0);
         assert.equal(yearly(10) + extras, yearly(1010));
       }
     }
   });
 
-  it("adds after-hours monitoring only when it is ticked", () => {
+  it("adds after-hours monitoring for a school that bought it", () => {
     assert.equal(added(200, 210, ["PASSPILOT"], true), 10 * 500);
     assert.equal(added(800, 850, ["PASSPILOT"], true), 50 * 100, "the cap is on the app, not the add-on");
   });
 
-  it("charges the months left only, and has no total until both numbers are known", () => {
+  it("charges the months left only, and has no total until they are known", () => {
     assert.equal(seatInvoiceTotalCents({ yearlyCents: 4_800, monthsLeft: 6 }), 2_400);
     assert.equal(seatInvoiceTotalCents({ yearlyCents: 4_000, monthsLeft: 12 }), 4_000);
     assert.equal(seatInvoiceTotalCents({ yearlyCents: 4_800, monthsLeft: null }), null);
-    assert.equal(seatInvoiceTotalCents({ yearlyCents: null, monthsLeft: 6 }), null);
   });
 });
 
@@ -169,6 +179,7 @@ describe("the school's notice", () => {
     assert.equal(notice({ activeStudents: 200 }), null);
     assert.equal(notice({ hasRecordedPayment: false, seatsPaid: 100 }), null);
     assert.equal(notice({ seatsPaid: 800, activeStudents: 850 }), null, "nothing is owed for these students");
+    assert.equal(notice({ order: null }), null, "nobody confirmed what the school bought");
   });
 
   it("gives the counts and what happens next, and no price", () => {

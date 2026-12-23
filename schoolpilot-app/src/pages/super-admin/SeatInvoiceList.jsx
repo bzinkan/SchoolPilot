@@ -3,8 +3,7 @@ import { Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '../../shared/utils/api';
 import { formatCents } from '../../shared/utils/pricing';
-
-const QUERY_KEY = 'super-admin-seat-invoices';
+import { SEAT_INVOICES_QUERY_KEY as QUERY_KEY, yearlyOrderText } from '../../shared/utils/seatNotice';
 
 const STATUS = {
   prepared: { label: 'Ready to check', style: 'bg-amber-100 text-amber-800' },
@@ -19,13 +18,12 @@ const monthLabel = (month) => new Date(`${month}-15T12:00:00Z`)
   .toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 const dateLabel = (value) => new Date(value)
   .toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-const dollars = (cents) => (cents === null ? '' : (cents / 100).toFixed(2));
+const dollars = (cents) => (cents / 100).toFixed(2);
 
 const valuesOf = (invoice) => ({
   extraStudents: String(invoice.extraStudents),
   monthsLeft: invoice.monthsLeft === null ? '' : String(invoice.monthsLeft),
   yearly: dollars(invoice.yearlyCents),
-  includeAfterHours: invoice.includeAfterHours,
 });
 
 /** Only what was changed, as the server takes it; null when a number is not usable. */
@@ -39,14 +37,11 @@ function changesFrom(invoice, values) {
     if (!Number.isInteger(monthsLeft) || monthsLeft < 1 || monthsLeft > 60) return null;
     if (monthsLeft !== invoice.monthsLeft) changes.monthsLeft = monthsLeft;
   } else if (invoice.monthsLeft !== null) return null;
-  if (values.yearly !== '') {
-    const yearlyCents = Math.round(Number(values.yearly) * 100);
-    if (yearlyCents !== invoice.yearlyCents) {
-      if (!(yearlyCents >= 1)) return null;
-      changes.yearlyCents = yearlyCents;
-    }
-  } else if (invoice.yearlyCents !== null) return null;
-  if (values.includeAfterHours !== invoice.includeAfterHours) changes.includeAfterHours = values.includeAfterHours;
+  const yearlyCents = Math.round(Number(values.yearly) * 100);
+  if (yearlyCents !== invoice.yearlyCents) {
+    if (!(yearlyCents >= 1)) return null;
+    changes.yearlyCents = yearlyCents;
+  }
   return changes;
 }
 
@@ -82,9 +77,11 @@ function PreparedInvoice({ invoice, busy, run }) {
       <p className="mt-2 text-sm text-slate-600">
         {invoice.activeStudents} active students and {invoice.seatsPaid} seats paid for when this was prepared.
         {' '}{invoice.planEndsAt ? `The plan ends ${dateLabel(invoice.planEndsAt)}.` : 'This plan has no end date, so fill in the months left.'}
-        {' '}{invoice.products.length > 0
-          ? `The standard price is the yearly price for ${invoice.coveredStudents + invoice.extraStudents} students minus the yearly price for ${invoice.coveredStudents}.`
-          : 'This school has no active app, so fill in the yearly price.'}
+      </p>
+      <p className="mt-1 text-sm text-slate-600">
+        The standard price is the yearly price for {invoice.coveredStudents + invoice.extraStudents} students minus the yearly price for {invoice.coveredStudents}.
+        {' '}Priced as {yearlyOrderText({ products: invoice.products, afterHours: invoice.includeAfterHours }, invoice.coveredStudents + invoice.extraStudents)}
+        {' '}<Link to={`/super-admin/schools/${invoice.schoolId}`} className="text-blue-600 underline">Correct the yearly order</Link> if that is wrong.
       </p>
       {current && current.over !== invoice.extraStudents && (
         <p className="mt-1 text-sm text-amber-700">
@@ -96,13 +93,6 @@ function PreparedInvoice({ invoice, busy, run }) {
         <NumberField label="Months left on the plan" min="1" max="60" step="1" value={values.monthsLeft} onChange={set('monthsLeft')} disabled={busy} />
         <NumberField label="Added to the yearly price ($)" min="0.01" step="0.01" value={values.yearly} onChange={set('yearly')} disabled={busy} />
       </div>
-      {invoice.products.length > 0 && (
-        <label className="mt-3 flex items-center gap-2 text-sm text-slate-700">
-          <input type="checkbox" checked={values.includeAfterHours} disabled={busy}
-            onChange={(event) => set('includeAfterHours')(event.target.checked)} />
-          This school has after-hours monitoring, so price it in
-        </label>
-      )}
       <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-4">
         <p className="mr-auto text-sm text-slate-600" data-testid="seat-invoice-total">
           {changed ? 'Save your changes to see the new total.'
@@ -191,7 +181,7 @@ export default function SeatInvoiceList({ schoolId, onChanged }) {
   const queryClient = useQueryClient();
   const { data, isPending, isError, refetch } = useQuery({
     queryKey: [QUERY_KEY, schoolId ?? 'all'],
-    queryFn: async ({ signal }) => (await api.get('/super-admin/seat-invoices', { params: schoolId ? { schoolId } : {}, signal })).data.invoices,
+    queryFn: async ({ signal }) => (await api.get('/super-admin/seat-invoices', { params: schoolId ? { schoolId } : {}, signal })).data,
     retry: false,
   });
   // The page around this list reloads only after something really changed, so a
@@ -210,24 +200,39 @@ export default function SeatInvoiceList({ schoolId, onChanged }) {
       </p>
     );
   }
-  if (data.length === 0) {
+  const { invoices, toConfirm } = data;
+  if (invoices.length === 0 && toConfirm.length === 0) {
     return <p className="text-sm text-slate-500">None yet. One is prepared on the last day of the month when a school&apos;s extra students add to its yearly price.</p>;
   }
-  const open = data.filter((invoice) => ['prepared', 'sending'].includes(invoice.status));
-  const rest = data.filter((invoice) => !open.includes(invoice));
-  const list = (invoices) => (
+  const open = invoices.filter((invoice) => ['prepared', 'sending'].includes(invoice.status));
+  const rest = invoices.filter((invoice) => !open.includes(invoice));
+  const list = (shown) => (
     <ul className="space-y-4">
-      {invoices.map((invoice) => <SeatInvoiceCard key={invoice.id} invoice={invoice} showSchool={!schoolId} onChanged={refresh} />)}
+      {shown.map((invoice) => <SeatInvoiceCard key={invoice.id} invoice={invoice} showSchool={!schoolId} onChanged={refresh} />)}
     </ul>
   );
   return (
     <div className="space-y-6">
+      {toConfirm.length > 0 && <section className="bg-white rounded-xl border border-amber-200 p-5" data-testid="orders-to-confirm">
+        <h2 className="font-semibold text-slate-900">Confirm what these schools bought</h2>
+        <p className="mt-1 text-sm text-slate-600">
+          They have more students than seats, but what they pay for was never recorded. They get no notice and no extra student invoice until you confirm it.
+        </p>
+        <ul className="mt-3 space-y-1 text-sm">
+          {toConfirm.map((school) => (
+            <li key={school.schoolId}>
+              <Link to={`/super-admin/schools/${school.schoolId}`} className="font-medium text-blue-600 underline">{school.schoolName}</Link>
+              {' '}<span className="text-slate-600">{school.activeStudents} active students, {school.seatsPaid} seats</span>
+            </li>
+          ))}
+        </ul>
+      </section>}
       {open.length > 0 && list(open)}
       {rest.length > 0 && <section>
         <h3 className="text-sm font-medium text-slate-700 mb-2">Sent and closed</h3>
         {list(rest)}
       </section>}
-      <p className="text-xs text-slate-500">Paid seats go up by themselves when an invoice is paid. Do not raise Max Licenses by hand for it.</p>
+      {invoices.length > 0 && <p className="text-xs text-slate-500">Paid seats go up by themselves when an invoice is paid.</p>}
     </div>
   );
 }

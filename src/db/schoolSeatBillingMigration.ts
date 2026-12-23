@@ -11,6 +11,22 @@ CREATE TABLE IF NOT EXISTS school_seat_overages (
   CONSTRAINT school_seat_overages_closed_month_check
     CHECK (closed_month IS NULL OR closed_month ~ '^[0-9]{4}-(0[1-9]|1[0-2])$')
 );
+CREATE TABLE IF NOT EXISTS school_yearly_orders (
+  id VARCHAR PRIMARY KEY DEFAULT gen_random_uuid(),
+  school_id TEXT NOT NULL REFERENCES schools(id),
+  source TEXT NOT NULL,
+  stripe_invoice_id TEXT,
+  products TEXT NOT NULL,
+  student_count INTEGER,
+  after_hours BOOLEAN,
+  recorded_by TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+  CONSTRAINT school_yearly_orders_school_invoice_unique UNIQUE (school_id, stripe_invoice_id),
+  CONSTRAINT school_yearly_orders_source_check CHECK (source IN ('invoice', 'onboarding', 'super_admin')),
+  CONSTRAINT school_yearly_orders_invoice_check CHECK ((source = 'super_admin') = (stripe_invoice_id IS NULL)),
+  CONSTRAINT school_yearly_orders_students_check CHECK (student_count IS NULL OR student_count > 0)
+);
+CREATE INDEX IF NOT EXISTS school_yearly_orders_newest_idx ON school_yearly_orders(school_id, created_at);
 CREATE TABLE IF NOT EXISTS school_seat_invoices (
   id VARCHAR PRIMARY KEY DEFAULT gen_random_uuid(),
   school_id TEXT NOT NULL REFERENCES schools(id),
@@ -19,12 +35,12 @@ CREATE TABLE IF NOT EXISTS school_seat_invoices (
   seats_paid INTEGER NOT NULL,
   active_students INTEGER NOT NULL,
   plan_ends_at TIMESTAMPTZ,
-  products TEXT NOT NULL DEFAULT '',
+  products TEXT NOT NULL,
   covered_students INTEGER NOT NULL,
   extra_students INTEGER NOT NULL,
   months_left INTEGER,
-  yearly_cents INTEGER,
-  include_after_hours BOOLEAN NOT NULL DEFAULT false,
+  yearly_cents INTEGER NOT NULL,
+  include_after_hours BOOLEAN NOT NULL,
   total_cents INTEGER,
   revision INTEGER NOT NULL DEFAULT 1,
   stripe_invoice_id TEXT,
@@ -47,7 +63,7 @@ CREATE TABLE IF NOT EXISTS school_seat_invoices (
   CONSTRAINT school_seat_invoices_amounts_check CHECK (
     covered_students >= 0 AND extra_students > 0 AND revision > 0 AND send_attempt >= 0
     AND (months_left IS NULL OR months_left BETWEEN 1 AND 60)
-    AND (yearly_cents IS NULL OR yearly_cents >= 0)
+    AND yearly_cents >= 0
     AND (total_cents IS NULL OR total_cents >= 0)
     AND (amount_paid_cents IS NULL OR amount_paid_cents >= 0)
   ),
@@ -65,6 +81,12 @@ ALTER TABLE school_seat_invoices ENABLE ROW LEVEL SECURITY;
 ALTER TABLE school_seat_invoices FORCE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS tenant_isolation ON school_seat_invoices;
 CREATE POLICY tenant_isolation ON school_seat_invoices
+  USING (school_id = current_setting('app.school_id',true) OR current_setting('app.is_super',true) = 'on')
+  WITH CHECK (school_id = current_setting('app.school_id',true) OR current_setting('app.is_super',true) = 'on');
+ALTER TABLE school_yearly_orders ENABLE ROW LEVEL SECURITY;
+ALTER TABLE school_yearly_orders FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS tenant_isolation ON school_yearly_orders;
+CREATE POLICY tenant_isolation ON school_yearly_orders
   USING (school_id = current_setting('app.school_id',true) OR current_setting('app.is_super',true) = 'on')
   WITH CHECK (school_id = current_setting('app.school_id',true) OR current_setting('app.is_super',true) = 'on');
 `;

@@ -1,12 +1,14 @@
 import { and, asc, desc, eq, gt, inArray, isNull, lt, sql } from "drizzle-orm";
 import db from "../db.js";
-import { productLicenses, schools } from "../schema/core.js";
+import { schools } from "../schema/core.js";
 import { students } from "../schema/students.js";
 import { safeErrorMetadata } from "../util/safeLogging.js";
 import {
   schoolSeatInvoices,
   schoolSeatOverages,
+  schoolYearlyOrders,
   type SchoolSeatInvoice,
+  type SchoolYearlyOrder,
 } from "../schema/schoolSeats.js";
 import {
   MAXIMUM_INVOICE_CENTS,
@@ -20,12 +22,14 @@ import {
   seatInvoiceTotalCents,
   wholeMonthsLeft,
   type SeatCounts,
+  type SeatOrder,
 } from "./schoolSeatMath.js";
 
 type SeatDatabase = typeof db;
 
 export interface SchoolSeats extends SeatCounts {
   schoolId: string;
+  schoolName: string;
   /** When the school first went over, while it still is. */
   overSince: Date | null;
   closedMonth: string | null;
@@ -44,6 +48,12 @@ export class SeatInvoiceError extends Error {
     super(message);
     this.name = "SeatInvoiceError";
   }
+}
+
+/** The part of a yearly order that prices extra students, once all of it is known. */
+export function seatOrder(row: Pick<SchoolYearlyOrder, "products" | "afterHours">): SeatOrder | null {
+  const products = parseSeatProducts(row.products);
+  return products.length > 0 && row.afterHours !== null ? { products, afterHours: row.afterHours } : null;
 }
 
 async function loadSeats(database: SeatDatabase, now: Date, schoolId?: string): Promise<SchoolSeats[]> {
@@ -72,22 +82,21 @@ async function loadSeats(database: SeatDatabase, now: Date, schoolId?: string): 
     ))
     .groupBy(schoolSeatInvoices.schoolId)
     .as("seat_invoices");
-  const licensed = database
-    .select({
-      schoolId: productLicenses.schoolId,
-      products: sql<string>`string_agg(DISTINCT ${productLicenses.product}, ',' ORDER BY ${productLicenses.product})`.as("licensed_products"),
+  const ordered = database
+    .selectDistinctOn([schoolYearlyOrders.schoolId], {
+      schoolId: schoolYearlyOrders.schoolId,
+      products: schoolYearlyOrders.products,
+      afterHours: schoolYearlyOrders.afterHours,
     })
-    .from(productLicenses)
-    .where(and(
-      eq(productLicenses.status, "active"),
-      schoolId ? eq(productLicenses.schoolId, schoolId) : undefined
-    ))
-    .groupBy(productLicenses.schoolId)
-    .as("seat_licenses");
+    .from(schoolYearlyOrders)
+    .where(schoolId ? eq(schoolYearlyOrders.schoolId, schoolId) : undefined)
+    .orderBy(schoolYearlyOrders.schoolId, desc(schoolYearlyOrders.createdAt))
+    .as("seat_orders");
 
   const rows = await database
     .select({
       schoolId: schools.id,
+      schoolName: schools.name,
       seatsPaid: schools.maxLicenses,
       lastPaymentDate: schools.lastPaymentDate,
       planEndsAt: schools.activeUntil,
@@ -98,14 +107,15 @@ async function loadSeats(database: SeatDatabase, now: Date, schoolId?: string): 
       activeStudents: active.count,
       extrasBilled: invoiced.billed,
       extrasPrepared: invoiced.prepared,
-      products: licensed.products,
+      products: ordered.products,
+      afterHours: ordered.afterHours,
       overSince: schoolSeatOverages.overSince,
       closedMonth: schoolSeatOverages.closedMonth,
     })
     .from(schools)
     .leftJoin(active, eq(active.schoolId, schools.id))
     .leftJoin(invoiced, eq(invoiced.schoolId, schools.id))
-    .leftJoin(licensed, eq(licensed.schoolId, schools.id))
+    .leftJoin(ordered, eq(ordered.schoolId, schools.id))
     .leftJoin(schoolSeatOverages, eq(schoolSeatOverages.schoolId, schools.id))
     .where(and(isNull(schools.deletedAt), schoolId ? eq(schools.id, schoolId) : undefined));
 
@@ -116,13 +126,14 @@ async function loadSeats(database: SeatDatabase, now: Date, schoolId?: string): 
       activeStudents: row.activeStudents ?? 0,
       extrasBilled: row.extrasBilled ?? 0,
       extrasPrepared: row.extrasPrepared ?? 0,
-      products: parseSeatProducts(row.products ?? ""),
+      order: seatOrder({ products: row.products ?? "", afterHours: row.afterHours }),
       monthsLeft: nextSeatBilling(row, now).monthsLeft,
     });
     return {
       ...counts,
       schoolId: row.schoolId,
-      overSince: counts.over > 0 ? row.overSince : null,
+      schoolName: row.schoolName,
+      overSince: counts.over > 0 || counts.awaitingOrder > 0 ? row.overSince : null,
       closedMonth: row.closedMonth,
       planEndsAt: row.planEndsAt,
       timeZone: row.timeZone,
@@ -134,8 +145,8 @@ async function loadSeats(database: SeatDatabase, now: Date, schoolId?: string): 
 /**
  * The one answer to "is this school over its seats": seats paid for, active
  * students, how many over, and how many of those are already billed. Never over
- * for a school with no recorded payment, or for students that add nothing to
- * the yearly price.
+ * for a school with no recorded payment or no confirmed yearly order, or for
+ * students that add nothing to the yearly price.
  */
 export async function getSchoolSeats(
   schoolId: string,
@@ -150,6 +161,14 @@ export async function listSchoolSeats(
   database: SeatDatabase = db
 ): Promise<Map<string, SchoolSeats>> {
   return new Map((await loadSeats(database, new Date())).map((seats) => [seats.schoolId, seats]));
+}
+
+/** Schools with students beyond their seats whose yearly order nobody confirmed. */
+export async function listOrdersToConfirm() {
+  return [...(await listSchoolSeats()).values()]
+    .filter((seats) => seats.awaitingOrder > 0)
+    .map(({ schoolId, schoolName, seatsPaid, activeStudents }) => ({ schoolId, schoolName, seatsPaid, activeStudents }))
+    .sort((a, b) => a.schoolName.localeCompare(b.schoolName));
 }
 
 /**
@@ -168,7 +187,7 @@ async function closeSeatMonth(
     // seats between the count and the invoice.
     await tx.select({ id: schools.id }).from(schools).where(eq(schools.id, schoolId)).for("update");
     const seats = await getSchoolSeats(schoolId, tx, now);
-    if (!seats || !seats.billable || seats.over === 0 || seats.seatsPaid === null) return false;
+    if (!seats || !seats.billable || seats.over === 0 || seats.seatsPaid === null || !seats.order) return false;
     await tx
       .update(schoolSeatOverages)
       .set({ closedMonth: billingMonth, updatedAt: now })
@@ -197,10 +216,7 @@ async function closeSeatMonth(
 
     const coveredStudents = seats.activeStudents - seats.extrasToBill;
     const yearlyCents = extraSeatsYearlyCents({
-      products: seats.products,
-      coveredStudents,
-      extraStudents: seats.extrasToBill,
-      includeAfterHours: false,
+      order: seats.order, coveredStudents, extraStudents: seats.extrasToBill,
     });
     const inserted = await tx
       .insert(schoolSeatInvoices)
@@ -210,7 +226,8 @@ async function closeSeatMonth(
         seatsPaid: seats.seatsPaid,
         activeStudents: seats.activeStudents,
         planEndsAt: seats.planEndsAt,
-        products: seats.products.join(","),
+        products: seats.order.products.join(","),
+        includeAfterHours: seats.order.afterHours,
         coveredStudents,
         extraStudents: seats.extrasToBill,
         monthsLeft,
@@ -243,18 +260,20 @@ export async function runSeatBillingScan(
   const result: SeatBillingScan = { over: 0, prepared: 0, failed: 0 };
   for (const seats of await loadSeats(database, now)) {
     try {
-      if (seats.over === 0) {
+      if (seats.over === 0 && seats.awaitingOrder === 0) {
         await database.delete(schoolSeatOverages).where(eq(schoolSeatOverages.schoolId, seats.schoolId));
         continue;
       }
-      result.over += 1;
+      if (seats.over > 0) result.over += 1;
       if (!seats.overSince) {
         await database
           .insert(schoolSeatOverages)
           .values({ schoolId: seats.schoolId, overSince: now, updatedAt: now })
           .onConflictDoNothing();
       }
-      if (!seats.billable) continue;
+      // Until its order is confirmed the month stays open, so confirming it during
+      // the catch-up days still bills the month that just ended.
+      if (!seats.billable || seats.over === 0) continue;
       const month = dueBillingMonth({
         now,
         timeZone: seats.timeZone,
@@ -335,16 +354,17 @@ export async function countPreparedSeatInvoices(): Promise<number> {
 }
 
 /**
- * An unsent invoice is priced on top of the ones before it. When one of those
- * stops covering its students, or covers a different number, the later ones are
- * priced again from what is still covered, so the same step up in the yearly
- * price is never billed twice. Call after the school row is locked.
+ * An unsent invoice is priced on top of the ones before it, and from the school's
+ * yearly order. When an earlier one stops covering its students or covers a
+ * different number, or the order or the paid seats are corrected, the unsent
+ * ones are priced again from what is still covered, so the same step up in the
+ * yearly price is never billed twice. Call after the school row is locked.
  */
-async function repriceLaterInvoices(
+export async function repriceUnsentInvoices(
   tx: SeatDatabase,
   schoolId: string,
-  billingMonth: string,
-  now: Date
+  now: Date,
+  change: { afterMonth: string } | { order: SeatOrder }
 ): Promise<void> {
   const [school] = await tx
     .select({ seatsPaid: schools.maxLicenses })
@@ -362,21 +382,18 @@ async function repriceLaterInvoices(
     .for("update");
   let coveredStudents = school?.seatsPaid ?? 0;
   for (const invoice of open) {
-    if (
-      invoice.status !== "prepared"
-      || invoice.billingMonth <= billingMonth
-      || invoice.coveredStudents === coveredStudents
-    ) {
+    const order = "order" in change ? change.order : orderOn(invoice);
+    const products = order.products.join(",");
+    const outOfDate = invoice.coveredStudents !== coveredStudents
+      || invoice.products !== products
+      || invoice.includeAfterHours !== order.afterHours;
+    const inReach = "order" in change || invoice.billingMonth > change.afterMonth;
+    if (invoice.status !== "prepared" || !inReach || !outOfDate) {
       coveredStudents += invoice.extraStudents;
       continue;
     }
     const extraStudents = Math.max(0, invoice.activeStudents - coveredStudents);
-    const yearlyCents = extraSeatsYearlyCents({
-      products: parseSeatProducts(invoice.products),
-      coveredStudents,
-      extraStudents,
-      includeAfterHours: invoice.includeAfterHours,
-    });
+    const yearlyCents = extraSeatsYearlyCents({ order, coveredStudents, extraStudents });
     const totalCents = seatInvoiceTotalCents({ yearlyCents, monthsLeft: invoice.monthsLeft });
     const nothingToSend = extraStudents === 0
       || yearlyCents === 0
@@ -386,13 +403,18 @@ async function repriceLaterInvoices(
       .set({
         ...(nothingToSend
           ? { status: "discarded" as const, closedAt: now }
-          : { coveredStudents, extraStudents, yearlyCents, totalCents }),
+          : { coveredStudents, extraStudents, products, includeAfterHours: order.afterHours, yearlyCents, totalCents }),
         revision: invoice.revision + 1,
         updatedAt: now,
       })
       .where(eq(schoolSeatInvoices.id, invoice.id));
     if (!nothingToSend) coveredStudents += extraStudents;
   }
+}
+
+/** The order an invoice was priced from. */
+function orderOn(invoice: SchoolSeatInvoice): SeatOrder {
+  return { products: parseSeatProducts(invoice.products), afterHours: invoice.includeAfterHours };
 }
 
 async function changePreparedInvoice(
@@ -423,7 +445,7 @@ async function changePreparedInvoice(
       .where(byId)
       .returning();
     if (saved!.status !== "prepared" || saved!.extraStudents !== invoice.extraStudents) {
-      await repriceLaterInvoices(tx, invoice.schoolId, invoice.billingMonth, now);
+      await repriceUnsentInvoices(tx, invoice.schoolId, now, { afterMonth: invoice.billingMonth });
     }
     return saved!;
   });
@@ -433,33 +455,34 @@ export interface SeatInvoiceChanges {
   extraStudents?: number;
   monthsLeft?: number;
   yearlyCents?: number;
-  includeAfterHours?: boolean;
 }
 
-/** Changing the students or the add-on prices them again, unless a price came with it. */
+/** Changing the students prices them again, unless a price came with it. */
 export function updateSeatInvoice(id: string, revision: number, changes: SeatInvoiceChanges) {
   return changePreparedInvoice(id, revision, (invoice) => {
-    const products = parseSeatProducts(invoice.products);
     const extraStudents = changes.extraStudents ?? invoice.extraStudents;
     const monthsLeft = changes.monthsLeft ?? invoice.monthsLeft;
-    const includeAfterHours = changes.includeAfterHours ?? invoice.includeAfterHours;
-    if (includeAfterHours && products.length === 0) {
-      throw new SeatInvoiceError(400, "NO_AFTER_HOURS_PRICE", "There is no after-hours price for this school");
-    }
-    const priceAgain = extraStudents !== invoice.extraStudents || includeAfterHours !== invoice.includeAfterHours;
-    const yearlyCents = changes.yearlyCents ?? (priceAgain
-      ? extraSeatsYearlyCents({ products, coveredStudents: invoice.coveredStudents, extraStudents, includeAfterHours })
-      : invoice.yearlyCents);
+    const yearlyCents = changes.yearlyCents ?? (extraStudents === invoice.extraStudents
+      ? invoice.yearlyCents
+      : extraSeatsYearlyCents({ order: orderOn(invoice), coveredStudents: invoice.coveredStudents, extraStudents }));
     const totalCents = seatInvoiceTotalCents({ yearlyCents, monthsLeft });
     if (totalCents !== null && totalCents > MAXIMUM_INVOICE_CENTS) {
       throw new SeatInvoiceError(400, "TOTAL_TOO_LARGE", "The total is too large for one invoice");
     }
-    return { extraStudents, monthsLeft, includeAfterHours, yearlyCents, totalCents };
+    return { extraStudents, monthsLeft, yearlyCents, totalCents };
   });
 }
 
 export function discardSeatInvoice(id: string, revision: number) {
   return changePreparedInvoice(id, revision, () => ({ status: "discarded", closedAt: new Date() }));
+}
+
+/**
+ * Webhooks run without a tenant context. This binds one school for the rest of
+ * the transaction, so row-level security lets it reach that school's rows.
+ */
+export async function bindSchoolForTransaction(tx: Pick<SeatDatabase, "execute">, schoolId: string): Promise<void> {
+  await tx.execute(sql`SELECT set_config('app.school_id', ${schoolId}, true)`);
 }
 
 /**
@@ -473,9 +496,7 @@ export async function supersedeOpenSeatInvoices(
   schoolId: string,
   now: Date
 ): Promise<void> {
-  // Webhooks run without a tenant context; bind this school for the rest of the
-  // transaction so row-level security lets the update see its rows.
-  await tx.execute(sql`SELECT set_config('app.school_id', ${schoolId}, true)`);
+  await bindSchoolForTransaction(tx, schoolId);
   const open = and(eq(schoolSeatInvoices.schoolId, schoolId), isNull(schoolSeatInvoices.supersededAt));
   await tx
     .update(schoolSeatInvoices)
@@ -578,7 +599,7 @@ export function voidSeatInvoice(input: {
       .update(schoolSeatInvoices)
       .set({ status: "void", closedAt: now, sendingStartedAt: null, updatedAt: now })
       .where(eq(schoolSeatInvoices.id, invoice.id));
-    await repriceLaterInvoices(tx, input.schoolId, invoice.billingMonth, now);
+    await repriceUnsentInvoices(tx, input.schoolId, now, { afterMonth: invoice.billingMonth });
     return { result: "applied", seatsAdded: 0 };
   });
 }

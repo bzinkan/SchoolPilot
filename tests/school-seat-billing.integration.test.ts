@@ -19,13 +19,14 @@ const { db, pool, sessionPool } = await import("../src/db.js");
 const { productLicenses, schoolMemberships, schools } = await import("../src/schema/core.js");
 const { students } = await import("../src/schema/students.js");
 const { auditLogs, schoolInquiries } = await import("../src/schema/shared.js");
-const { schoolSeatInvoices, schoolSeatOverages } = await import("../src/schema/schoolSeats.js");
+const { schoolSeatInvoices, schoolSeatOverages, schoolYearlyOrders } = await import("../src/schema/schoolSeats.js");
 const { calculateInvoice } = await import("../src/config/pricing.js");
 const { newApplication, readApplication, review } = await import("../src/services/onboardingPolicy.js");
 const { runWithTenantContext } = await import("../src/middleware/tenantContext.js");
 const { schedulerPool, schedulerLockPool } = await import("../src/services/schedulerDb.js");
 const { setStripeClientForTests } = await import("../src/services/stripeClient.js");
 const seatService = await import("../src/services/schoolSeats.js");
+const yearlyOrders = await import("../src/services/schoolYearlyOrders.js");
 const storage = await import("../src/services/storage.js");
 const { signUserToken } = await import("../src/services/jwt.js");
 const { default: errorMonitor } = await import("../src/services/errorMonitor.js");
@@ -59,7 +60,8 @@ type SchoolOptions = {
   paid?: boolean;
   planEndsAt?: Date | null;
   timeZone?: string;
-  product?: string | null;
+  /** What it bought for the year; null when nobody confirmed that yet. */
+  order?: { products: string[]; afterHours: boolean } | null;
 };
 
 async function makeSchool(label: string, options: SchoolOptions) {
@@ -81,9 +83,13 @@ async function makeSchool(label: string, options: SchoolOptions) {
         lastPaymentDate: new Date("2026-06-01T15:00:00.000Z"), lastPaymentAmount: 60_000, totalPaid: 60_000,
       }),
     });
-    if (options.product !== null) {
-      await db.insert(productLicenses).values({
-        schoolId: id, product: options.product ?? "PASSPILOT", status: "active", expiresAt: PLAN_ENDS,
+    await db.insert(productLicenses).values({
+      schoolId: id, product: "PASSPILOT", status: "active", expiresAt: PLAN_ENDS,
+    });
+    if (options.paid !== false && options.order !== null) {
+      const { products, afterHours } = options.order ?? { products: ["PASSPILOT"], afterHours: false };
+      await db.insert(schoolYearlyOrders).values({
+        schoolId: id, source: "super_admin", products: products.join(","), studentCount: options.seats, afterHours,
       });
     }
   });
@@ -125,17 +131,18 @@ async function deliver(type: string, object: object, eventId = `evt_${randomUUID
   assert.equal(response.status, 200, await response.text());
 }
 
-const yearlyPaid = (schoolId: string, studentCount: number) => deliver("invoice.paid", {
+const yearlyInvoice = (schoolId: string, studentCount: number, metadata: Record<string, string> = { afterHoursMonitoring: "no" }) => ({
   id: `in_yearly_${randomUUID()}`, object: "invoice", amount_paid: 70_000,
-  metadata: { schoolId, studentCount: String(studentCount), products: "PASSPILOT" },
+  metadata: { schoolId, studentCount: String(studentCount), products: "PASSPILOT", ...metadata },
 });
+const yearlyPaid = (schoolId: string, studentCount: number) => deliver("invoice.paid", yearlyInvoice(schoolId, studentCount));
 
 /** Gives a school the approved, paid onboarding order that renews on its plan's end date. */
-async function onboardedOrder(schoolId: string, studentCount: number) {
+async function onboardedOrder(schoolId: string, studentCount: number, products = ["PASSPILOT"]) {
   const domain = `campus-${schoolId}.example`;
   const state = newApplication(readApplication({
     schoolName: "Onboarded fixture", contactName: "Made-up Contact", contactEmail: `it@${domain}`, domain,
-    studentDomain: domain, billingEmail: `office@${domain}`, studentCount, products: ["PASSPILOT"],
+    studentDomain: domain, billingEmail: `office@${domain}`, studentCount, products,
   }));
   state.emailVerified = true;
   review(state, "test-owner", { decision: "approved", version: state.quote.version, evidence: "Checked in a local fixture" });
@@ -155,7 +162,7 @@ async function onboardedOrder(schoolId: string, studentCount: number) {
     currency: "usd", total: state.quote.totalCents, amount_paid: state.quote.totalCents, amount_remaining: 0,
     metadata: {
       schoolId, purpose: "renewal", onboardingId: state.id, quoteVersion: state.quote.version,
-      studentCount: String(studentCount), products: "PASSPILOT", renewalFor: PLAN_ENDS.toISOString(),
+      studentCount: String(studentCount), products: products.join(","), renewalFor: PLAN_ENDS.toISOString(),
     },
   };
 }
@@ -173,6 +180,7 @@ async function onlyInvoice(schoolId: string) {
   assert.equal(rows.length, 1);
   return rows[0]!;
 }
+const orderOf = (schoolId: string) => asSystem(() => yearlyOrders.getYearlyOrder(schoolId));
 async function readSchool(id: string) {
   const [school] = await asSystem(() => db.select().from(schools).where(eq(schools.id, id)));
   const licenses = await asSystem(() => db.select().from(productLicenses).where(eq(productLicenses.schoolId, id)));
@@ -224,6 +232,7 @@ after(async () => {
       for (const id of schoolIds) {
         await db.delete(schoolSeatInvoices).where(eq(schoolSeatInvoices.schoolId, id));
         await db.delete(schoolSeatOverages).where(eq(schoolSeatOverages.schoolId, id));
+        await db.delete(schoolYearlyOrders).where(eq(schoolYearlyOrders.schoolId, id));
         await db.delete(auditLogs).where(eq(auditLogs.schoolId, id));
         await db.delete(schoolInquiries).where(eq(schoolInquiries.schoolId, id));
         await db.delete(students).where(eq(students.schoolId, id));
@@ -319,7 +328,7 @@ describe("month end", { concurrency: false }, () => {
     );
     assert.equal(invoice.coveredStudents, 200);
     assert.equal(invoice.yearlyCents, yearly(212) - yearly(200));
-    assert.equal(invoice.totalCents, invoice.yearlyCents! / 2);
+    assert.equal(invoice.totalCents, invoice.yearlyCents / 2);
     assert.equal(invoice.includeAfterHours, false);
 
     await scan(NOVEMBER_END);
@@ -371,13 +380,19 @@ describe("month end", { concurrency: false }, () => {
     assert.equal((await readSchool(id)).school.maxLicenses, 1010);
   });
 
-  it("asks for a yearly price when the school has no active app", async () => {
-    const { invoice } = await preparedSchool("no-app", { product: null });
-    assert.deepEqual([invoice.yearlyCents, invoice.totalCents], [null, null]);
-    const refused = await seatApi("POST", `/${invoice.id}/send`, { revision: invoice.revision });
-    assert.deepEqual([refused.status, refused.body.code], [400, "NOT_PRICED"]);
-    const priced = await seatApi("PATCH", `/${invoice.id}`, { revision: invoice.revision, yearlyCents: 4_800 });
-    assert.equal(priced.body.invoice.totalCents, 2_400);
+  it("prices every app the school bought, live or not", async () => {
+    const order = { products: ["CLASSPILOT", "PASSPILOT"], afterHours: false };
+    const { id, invoice } = await preparedSchool("not-live-yet", { active: 850, seats: 800, order });
+    assert.deepEqual((await readSchool(id)).licenses.map((license) => license.product), ["PASSPILOT"]);
+    assert.deepEqual([invoice.products, invoice.extraStudents, invoice.yearlyCents], ["CLASSPILOT,PASSPILOT", 50, 25_000]);
+  });
+
+  it("bills after-hours monitoring even when the app itself is at its price cap", async () => {
+    const order = { products: ["PASSPILOT"], afterHours: true };
+    const { invoice } = await preparedSchool("capped-monitoring", { active: 850, seats: 800, order });
+    assert.deepEqual([invoice.includeAfterHours, invoice.yearlyCents, invoice.totalCents], [true, 5_000, 2_500]);
+    const fewer = await seatApi("PATCH", `/${invoice.id}`, { revision: invoice.revision, extraStudents: 40 });
+    assert.equal(fewer.body.invoice.yearlyCents, 4_000);
   });
 
   it("waits for the last day of the month in each school's own timezone", async () => {
@@ -425,10 +440,163 @@ describe("month end", { concurrency: false }, () => {
     assert.equal(stripe.invoiceStore.size, 0);
 
     const priced = await seatApi("PATCH", `/${invoice.id}`, { revision: invoice.revision, monthsLeft: 4 });
-    assert.equal(priced.body.invoice.totalCents, (invoice.yearlyCents! * 4) / 12);
+    assert.equal(priced.body.invoice.totalCents, (invoice.yearlyCents * 4) / 12);
     const sent = await seatApi("POST", `/${invoice.id}/send`, { revision: priced.body.invoice.revision });
     assert.equal(sent.status, 200, sent.text);
     assert.equal((await onlyInvoice(id)).status, "sent");
+  });
+});
+
+describe("what a school bought", { concurrency: false }, () => {
+  const confirm = (id: string, body: Record<string, unknown>, token = superToken) =>
+    api("PUT", `/super-admin/seat-invoices/yearly-orders/${id}`, token, {
+      products: ["PASSPILOT"], studentCount: 200, afterHours: false, seenOrderId: null, seenSeats: 200, ...body,
+    });
+
+  it("holds the notice and the invoice of an older school until it is confirmed", async () => {
+    const id = await makeSchool("older", { active: 212, seats: 200, order: null, planEndsAt: new Date(Date.now() + 200 * 86_400_000) });
+    const admin = await staffToken(id, "admin");
+    await scan(NOVEMBER_END);
+    assert.equal((await invoicesOf(id)).length, 0);
+    assert.deepEqual((await api("GET", `/schools/${id}/seat-notice`, admin)).body, { notice: null });
+    const waiting = (await seatApi("GET", "")).body.toConfirm.find((school: { schoolId: string }) => school.schoolId === id);
+    assert.deepEqual([waiting.seatsPaid, waiting.activeStudents], [200, 212]);
+    const detail = await api("GET", `/super-admin/schools/${id}`, superToken);
+    assert.deepEqual([detail.body.yearlyOrder, detail.body.seats.over, detail.body.seats.awaitingOrder], [null, 0, 12]);
+    assert.ok((await api("GET", "/super-admin/stats", superToken)).body.ordersToConfirm >= 1);
+
+    assert.equal((await confirm(id, {}, admin)).status, 403);
+    const confirmed = await confirm(id, {});
+    assert.equal(confirmed.status, 200, confirmed.text);
+    assert.deepEqual([confirmed.body.order.confirmed, confirmed.body.order.source], [true, "super_admin"]);
+    assert.equal((await api("GET", `/schools/${id}/seat-notice`, admin)).body.notice.over, 12);
+    assert.equal((await seatApi("GET", "")).body.toConfirm.some((school: { schoolId: string }) => school.schoolId === id), false);
+
+    // The month that ended while it waited is still billed in the catch-up days.
+    await scan(new Date("2026-12-02T15:00:00.000Z"));
+    const invoice = await onlyInvoice(id);
+    assert.deepEqual([invoice.billingMonth, invoice.status, invoice.extraStudents], ["2026-11", "prepared", 12]);
+    assert.equal(stripe.invoiceStore.size, 0);
+  });
+
+  it("sets the paid seats, and refuses an old form, a wrong one or a school that never paid", async () => {
+    const id = await makeSchool("corrected", { active: 212, seats: 100, order: null });
+    const saved = await confirm(id, { seenSeats: 100, studentCount: 230, products: ["PASSPILOT", "GOPILOT"], afterHours: true });
+    assert.equal(saved.status, 200, saved.text);
+    assert.equal((await readSchool(id)).school.maxLicenses, 230);
+    assert.equal((await seatsOf(id)).over, 0);
+    for (const old of [{ seenSeats: 100, seenOrderId: saved.body.order.id }, { seenSeats: 230, seenOrderId: null }]) {
+      const refused = await confirm(id, old);
+      assert.deepEqual([refused.status, refused.body.code], [409, "STALE"]);
+    }
+    const seen = { seenSeats: 230, seenOrderId: saved.body.order.id };
+    for (const wrong of [{ products: [] }, { products: ["PASSPILOT", "PASSPILOT"] }, { products: ["OTHER"] }, { studentCount: 0 }, { studentCount: 1.5 }, { afterHours: null }]) {
+      assert.equal((await confirm(id, { ...seen, ...wrong })).status, 400, JSON.stringify(wrong));
+    }
+    assert.deepEqual([(await orderOf(id))?.id, (await readSchool(id)).school.maxLicenses], [saved.body.order.id, 230]);
+
+    const unpaid = await makeSchool("corrected-unpaid", { active: 120, paid: false });
+    const refused = await confirm(unpaid, { seenSeats: 100 });
+    assert.deepEqual([refused.status, refused.body.code], [409, "NO_PAYMENT"]);
+    assert.equal((await confirm(randomUUID(), {})).status, 404);
+  });
+
+  it("prices unsent invoices again when it is corrected, and leaves sent ones alone", async () => {
+    const { id, invoice } = await preparedSchool("repriced");
+    const first = await orderOf(id);
+    const seen = { seenOrderId: first!.id };
+    assert.equal((await confirm(id, { ...seen, products: ["CLASSPILOT", "PASSPILOT"], afterHours: true })).status, 200);
+    const priced = await onlyInvoice(id);
+    // 12 students at $5 for two apps and $1 for after-hours monitoring.
+    assert.deepEqual([priced.products, priced.includeAfterHours, priced.yearlyCents, priced.totalCents], ["CLASSPILOT,PASSPILOT", true, 7_200, 3_600]);
+    const stale = await seatApi("POST", `/${invoice.id}/send`, { revision: invoice.revision });
+    assert.deepEqual([stale.status, stale.body.code], [409, "STALE"]);
+    assert.equal((await seatApi("POST", `/${invoice.id}/send`, { revision: priced.revision })).status, 200);
+
+    const second = await orderOf(id);
+    assert.equal((await confirm(id, { seenOrderId: second!.id })).status, 200);
+    assert.deepEqual([(await onlyInvoice(id)).status, (await onlyInvoice(id)).totalCents], ["sent", 3_600]);
+  });
+
+  it("drops an unsent invoice when the corrected seats already cover everyone", async () => {
+    const { id } = await preparedSchool("covered-after-all");
+    const order = await orderOf(id);
+    assert.equal((await confirm(id, { seenOrderId: order!.id, studentCount: 212 })).status, 200);
+    assert.equal((await onlyInvoice(id)).status, "discarded");
+    assert.deepEqual([(await seatsOf(id)).over, (await seatsOf(id)).seatsPaid], [0, 212]);
+  });
+
+  it("is kept from the yearly invoice, with its after-hours monitoring", async () => {
+    const id = await makeSchool("yearly-order", { active: 30, seats: 30, order: null });
+    for (const [has24x7Monitoring, metadata] of [[true, "yes"], [false, "no"]] as const) {
+      const sent = await api("POST", `/admin/billing/schools/${id}/send-invoice`, superToken, {
+        studentCount: 40, products: ["PASSPILOT"], has24x7Monitoring,
+      });
+      assert.equal(sent.status, 200, sent.text);
+      const invoice = stripe.invoiceStore.get(sent.body.invoiceId)!;
+      assert.equal(invoice.metadata.afterHoursMonitoring, metadata);
+      await deliver("invoice.paid", stripe.pay(sent.body.invoiceId));
+      const order = await orderOf(id);
+      assert.deepEqual([order?.source, order?.products, order?.studentCount, order?.afterHours, order?.confirmed],
+        ["invoice", ["PASSPILOT"], 40, has24x7Monitoring, true]);
+    }
+  });
+
+  it("has to be confirmed again after a yearly invoice that does not say", async () => {
+    const id = await makeSchool("older-invoice", { active: 45, seats: 30 });
+    await deliver("invoice.paid", yearlyInvoice(id, 40, {}));
+    const seats = await seatsOf(id);
+    assert.deepEqual([seats.seatsPaid, seats.over, seats.awaitingOrder, (await orderOf(id))?.confirmed], [40, 0, 5, false]);
+  });
+
+  it("is the only way to change a paying school's seats by hand", async () => {
+    const paying = await makeSchool("paying", { active: 30, seats: 200 });
+    const change = (id: string, body: unknown) => api("PATCH", `/super-admin/schools/${id}`, superToken, body);
+    const refused = await change(paying, { name: "Not saved", maxLicenses: 100 });
+    assert.deepEqual([refused.status, refused.body.code], [409, "PAID_SEATS"]);
+    assert.deepEqual([(await readSchool(paying)).school.maxLicenses, (await readSchool(paying)).school.name], [200, "Seat fixture paying"]);
+    assert.equal((await change(paying, { name: "Saved", maxLicenses: 200 })).status, 200);
+    assert.equal((await readSchool(paying)).school.name, "Saved");
+
+    const unpaid = await makeSchool("unpaid", { active: 1, paid: false });
+    assert.equal((await change(unpaid, { maxLicenses: 60 })).status, 200);
+    assert.equal((await readSchool(unpaid)).school.maxLicenses, 60);
+  });
+});
+
+describe("a repeated yearly payment", { concurrency: false }, () => {
+  it("changes nothing, even after extra students were paid for", async () => {
+    const id = await makeSchool("yearly-repeat", { active: 212, seats: 30 });
+    const invoice = yearlyInvoice(id, 200);
+    await Promise.all([deliver("invoice.paid", invoice), deliver("invoice.paid", invoice)]);
+    assert.equal((await readSchool(id)).school.totalPaid, 60_000 + 70_000);
+    await asSystem(() => db.update(schools).set({ activeUntil: PLAN_ENDS }).where(eq(schools.id, id)));
+    await scan(NOVEMBER_END);
+    const extras = await onlyInvoice(id);
+    assert.equal((await seatApi("POST", `/${extras.id}/send`, { revision: extras.revision })).status, 200);
+    await deliver("invoice.paid", stripe.pay((await onlyInvoice(id)).stripeInvoiceId!));
+    const paid = await readSchool(id);
+    assert.equal(paid.school.maxLicenses, 212);
+
+    await deliver("invoice.paid", invoice);
+    assert.deepEqual(await readSchool(id), paid);
+    const logged = await asSystem(() => db.select().from(auditLogs)
+      .where(and(eq(auditLogs.schoolId, id), eq(auditLogs.action, "billing.invoice_paid"))));
+    assert.equal(logged.length, 1);
+  });
+
+  it("is recognised when the first one came before orders were kept", async () => {
+    const id = await makeSchool("yearly-repeat-older", { active: 30, seats: 212, order: null });
+    const invoice = yearlyInvoice(id, 200);
+    await asSystem(() => db.insert(auditLogs).values({
+      schoolId: id, userId: "system", action: "billing.invoice_paid", entityType: "school", entityId: id,
+      metadata: { invoiceId: invoice.id, amountPaid: 70_000 },
+    }));
+    const before = await readSchool(id);
+    await deliver("invoice.paid", invoice);
+    assert.deepEqual(await readSchool(id), before);
+    await yearlyPaid(id, 220);
+    assert.equal((await readSchool(id)).school.maxLicenses, 220, "a new yearly invoice still counts");
   });
 });
 
@@ -464,11 +632,11 @@ describe("the super admin's prepared invoices", { concurrency: false }, () => {
   it("can be changed, and refuse a stale or impossible change", async () => {
     const { invoice } = await preparedSchool("changed");
     const changed = await seatApi("PATCH", `/${invoice.id}`, {
-      revision: invoice.revision, extraStudents: 10, monthsLeft: 3, includeAfterHours: true,
+      revision: invoice.revision, extraStudents: 10, monthsLeft: 3,
     });
     assert.equal(changed.status, 200, changed.text);
-    // 10 students at $4 and $1 for after-hours monitoring, for a quarter of a year.
-    assert.deepEqual([changed.body.invoice.yearlyCents, changed.body.invoice.totalCents], [5_000, 1_250]);
+    // 10 students at $4 for a quarter of a year.
+    assert.deepEqual([changed.body.invoice.yearlyCents, changed.body.invoice.totalCents], [4_000, 1_000]);
     const byHand = await seatApi("PATCH", `/${invoice.id}`, { revision: changed.body.invoice.revision, yearlyCents: 2_000 });
     assert.deepEqual([byHand.body.invoice.yearlyCents, byHand.body.invoice.totalCents], [2_000, 500]);
     const shorter = await seatApi("PATCH", `/${invoice.id}`, { revision: byHand.body.invoice.revision, monthsLeft: 6 });
@@ -477,7 +645,7 @@ describe("the super admin's prepared invoices", { concurrency: false }, () => {
     const stale = await seatApi("PATCH", `/${invoice.id}`, { revision: invoice.revision, extraStudents: 1 });
     assert.deepEqual([stale.status, stale.body.code], [409, "STALE"]);
     const revision = shorter.body.invoice.revision;
-    for (const impossible of [{ extraStudents: 0 }, { extraStudents: 1.5 }, { monthsLeft: 0 }, { monthsLeft: 61 }, { yearlyCents: 0 }, { yearlyCents: 100_000_000 }, { totalCents: 5 }]) {
+    for (const impossible of [{ extraStudents: 0 }, { extraStudents: 1.5 }, { monthsLeft: 0 }, { monthsLeft: 61 }, { yearlyCents: 0 }, { yearlyCents: 100_000_000 }, { totalCents: 5 }, { includeAfterHours: true }]) {
       assert.equal((await seatApi("PATCH", `/${invoice.id}`, { revision, ...impossible })).status, 400, JSON.stringify(impossible));
     }
   });
@@ -497,10 +665,8 @@ describe("the super admin's prepared invoices", { concurrency: false }, () => {
   });
 
   it("are sent once, as an invoice the yearly webhook does not recognise", async () => {
-    const { id, invoice } = await preparedSchool("sent");
-    const ticked = await seatApi("PATCH", `/${invoice.id}`, { revision: invoice.revision, includeAfterHours: true });
-    const revision = ticked.body.invoice.revision;
-    const answers = await Promise.all([1, 2].map(() => seatApi("POST", `/${invoice.id}/send`, { revision })));
+    const { id, invoice } = await preparedSchool("sent", { order: { products: ["PASSPILOT"], afterHours: true } });
+    const answers = await Promise.all([1, 2].map(() => seatApi("POST", `/${invoice.id}/send`, { revision: invoice.revision })));
     assert.deepEqual(answers.map((answer) => answer.status).sort(), [200, 409]);
 
     const sent = await onlyInvoice(id);
@@ -518,7 +684,7 @@ describe("the super admin's prepared invoices", { concurrency: false }, () => {
     assert.equal(line!.description,
       "12 extra students (212 instead of 200): PassPilot, After-hours monitoring, 6 months left on the yearly plan");
     assert.equal(stripe.totalOf(created.id), sent.totalCents);
-    assert.deepEqual((await auditActions(id)).sort(), ["billing.extra_seats_invoice_changed", "billing.extra_seats_invoice_sent"]);
+    assert.deepEqual(await auditActions(id), ["billing.extra_seats_invoice_sent"]);
   });
 
   it("go back to prepared with no Stripe invoice left when Stripe fails before the invoice is final", async () => {
@@ -750,7 +916,7 @@ describe("never billing an extra student twice", { concurrency: false }, () => {
 
   it("returns an onboarded school to its approved order when it renews", async () => {
     const { id, stripeId } = await sentSchool("onboarded");
-    const renewal = await onboardedOrder(id, 200);
+    const renewal = await onboardedOrder(id, 200, ["PASSPILOT", "GOPILOT"]);
     await deliver("invoice.paid", stripe.pay(stripeId));
     assert.equal((await readSchool(id)).school.maxLicenses, 212);
     await addStudents(id, 3);
@@ -768,6 +934,8 @@ describe("never billing an extra student twice", { concurrency: false }, () => {
     await scan(new Date("2027-05-01T00:30:00.000Z"));
     const next = (await invoicesOf(id))[2]!;
     assert.deepEqual([next.billingMonth, next.status, next.extraStudents, next.monthsLeft], ["2027-04", "prepared", 15, 12]);
+    // Priced for both apps of the approved order, though only one is live.
+    assert.deepEqual([next.products, next.yearlyCents, (await orderOf(id))?.source], ["GOPILOT,PASSPILOT", 15 * 500, "onboarding"]);
   });
 
   it("counts the students again after an invoice is voided", async () => {

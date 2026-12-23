@@ -282,6 +282,13 @@ export async function receiveOnboardingPayment(schoolId: string, invoice: Stripe
     if (!saved) onboardingError(409, "The invoice customer does not match this school.");
     if (kind === "purchase") state.paidAt = paidAt.toISOString();
     else await renewActiveProducts(tx, state, schoolId);
+    // The approved order names every app bought, before any of them is live. It
+    // never includes after-hours monitoring.
+    const { recordPaidOrder } = await import("./schoolYearlyOrders.js");
+    await recordPaidOrder(tx, "onboarding", {
+      schoolId, stripeInvoiceId: invoice.id, products: state.quote.products,
+      studentCount: state.quote.studentCount, afterHours: false,
+    });
     await auditOrder(tx, schoolId, "billing.invoice_paid", {
       invoiceId: invoice.id, onboardingId: state.id, quoteVersion: state.quote.version,
       amountPaid: invoice.amount_paid, products: state.quote.products, studentCount: state.quote.studentCount, kind,

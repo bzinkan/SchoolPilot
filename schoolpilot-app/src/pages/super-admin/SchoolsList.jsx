@@ -4,7 +4,7 @@ import { Activity, ShieldCheck, Users } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { ThemeToggle } from '../../components/ThemeToggle';
 import api from '../../shared/utils/api';
-import { overSeatsLabel } from '../../shared/utils/seatNotice';
+import { orderToConfirmLabel, overSeatsLabel } from '../../shared/utils/seatNotice';
 
 const statusColors = {
   active: 'bg-green-100 text-green-800',
@@ -23,6 +23,7 @@ export default function SchoolsList() {
   const { logout } = useAuth();
   const [schools, setSchools] = useState([]);
   const [stats, setStats] = useState({});
+  const seatBillingToDo = (stats.preparedSeatInvoices ?? 0) + (stats.ordersToConfirm ?? 0);
   const [search, setSearch] = useState('');
   const [appliedSearch, setAppliedSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
@@ -222,9 +223,9 @@ export default function SchoolsList() {
           >
             <Users className="h-4 w-4" />
             Extra Students
-            {stats.preparedSeatInvoices > 0 && (
-              <span className="rounded-full bg-amber-400 px-1.5 text-xs font-semibold text-slate-900" title="Invoices ready to check">
-                {stats.preparedSeatInvoices}
+            {seatBillingToDo > 0 && (
+              <span className="rounded-full bg-amber-400 px-1.5 text-xs font-semibold text-slate-900" title="Invoices ready to check, and yearly orders to confirm">
+                {seatBillingToDo}
               </span>
             )}
           </button>
@@ -361,6 +362,9 @@ export default function SchoolsList() {
                         title={`${school.seats.seatsPaid} seats paid for`}>
                         {overSeatsLabel(school.seats)}
                       </span>
+                    )}
+                    {orderToConfirmLabel(school.seats) && (
+                      <span className="mt-1 block text-xs text-amber-700">{orderToConfirmLabel(school.seats)}</span>
                     )}
                   </td>
                   <td className="p-4 text-sm text-slate-400">

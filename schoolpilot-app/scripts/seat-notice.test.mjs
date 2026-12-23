@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { coveredSeatsLabel, overSeatsLabel, seatNoticeText } from '../src/shared/utils/seatNotice.js';
+import { coveredSeatsLabel, orderToConfirmLabel, overSeatsLabel, seatNoticeText, yearlyOrderText } from '../src/shared/utils/seatNotice.js';
 
 const notice = (values = {}) => ({
   seatsPaid: 200, activeStudents: 212, over: 12, invoiced: 0, beingPrepared: 0, toBill: 12, covered: 0,
@@ -44,4 +44,13 @@ test('the super admin sees how many and since when', () => {
   assert.equal(coveredSeatsLabel({ over: 0, seatsPaid: 800, extrasAtNoCost: 50 }), '50 above 800 seats, at no extra cost');
   assert.equal(coveredSeatsLabel({ over: 12, seatsPaid: 200, extrasAtNoCost: 0 }), null);
   assert.equal(coveredSeatsLabel(null), null);
+  assert.equal(orderToConfirmLabel({ over: 0, seatsPaid: 100, awaitingOrder: 20 }), '20 above 100 seats: confirm its yearly order');
+  assert.equal(orderToConfirmLabel({ over: 12, seatsPaid: 200, awaitingOrder: 0 }), null);
+  assert.equal(orderToConfirmLabel(null), null);
+});
+
+test('a yearly order reads as one sentence', () => {
+  assert.equal(yearlyOrderText({ products: ['PASSPILOT'], afterHours: false }, 1), 'PassPilot for 1 student, without after-hours monitoring.');
+  assert.equal(yearlyOrderText({ products: ['CLASSPILOT', 'PASSPILOT'], afterHours: true }, 200),
+    'ClassPilot and PassPilot for 200 students, with after-hours monitoring.');
 });

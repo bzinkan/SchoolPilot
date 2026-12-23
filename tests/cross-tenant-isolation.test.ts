@@ -66,6 +66,7 @@ import { getClasspilotDashboardSnapshot } from "../dist/services/classpilotDashb
 import { getPasspilotRules } from "../dist/services/passpilotRulesAdmin.js";
 import { getClasspilotDigitalUsage } from "../dist/services/classpilotUsageRead.js";
 import { getSchoolSeats, listSeatInvoices } from "../dist/services/schoolSeats.js";
+import { getYearlyOrder } from "../dist/services/schoolYearlyOrders.js";
 import db, { pool } from "../dist/db.js";
 import { runWithTenantContext } from "../dist/middleware/tenantContext.js";
 
@@ -1001,8 +1002,12 @@ describe("cross-school isolation", () => {
     await asSystem(async () => {
       for (const [school, active] of [[schoolA, 3], [schoolB, 9]] as const) {
         await db.execute(sql`
-          INSERT INTO school_seat_invoices (school_id, billing_month, seats_paid, active_students, covered_students, extra_students)
-          VALUES (${school.id}, '2026-11', 1, ${active}, 1, ${active - 1})
+          INSERT INTO school_seat_invoices (school_id, billing_month, seats_paid, active_students, products, covered_students, extra_students, yearly_cents, include_after_hours)
+          VALUES (${school.id}, '2026-11', 1, ${active}, 'PASSPILOT', 1, ${active - 1}, 400, false)
+        `);
+        await db.execute(sql`
+          INSERT INTO school_yearly_orders (school_id, source, products, student_count, after_hours)
+          VALUES (${school.id}, 'super_admin', 'PASSPILOT', ${active}, false)
         `);
       }
     });
@@ -1012,10 +1017,13 @@ describe("cross-school isolation", () => {
       const seatsA = await inSchool(schoolA.id, () => getSchoolSeats(schoolA.id));
       const seatsB = await inSchool(schoolB.id, () => getSchoolSeats(schoolB.id));
       assert.deepEqual([seatsA?.extrasPrepared, seatsB?.extrasPrepared], [2, 8]);
+      const orderA = await inSchool(schoolA.id, () => getYearlyOrder(schoolA.id));
+      assert.equal(orderA?.studentCount, 3);
     } finally {
-      await asSystem(() => db.execute(sql`
-        DELETE FROM school_seat_invoices WHERE school_id IN (${schoolA.id}, ${schoolB.id})
-      `).then(() => undefined));
+      await asSystem(async () => {
+        await db.execute(sql`DELETE FROM school_seat_invoices WHERE school_id IN (${schoolA.id}, ${schoolB.id})`);
+        await db.execute(sql`DELETE FROM school_yearly_orders WHERE school_id IN (${schoolA.id}, ${schoolB.id})`);
+      });
     }
   });
 
