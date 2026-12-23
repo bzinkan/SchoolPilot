@@ -195,6 +195,13 @@ test("mixed devices require scoped enrollment, sign-in, settings and explicit sa
   assert.equal((await db.select({ id: studentSessions.id }).from(studentSessions)
     .innerJoin(students, eq(students.id, studentSessions.studentId)).where(eq(students.schoolId, schoolId))).length, 0);
   assert.deepEqual((await read()).activated, {});
+  // The roster has to fit the order until the first app is active.
+  const enroll = (firstName: string) => db.insert(students)
+    .values({ schoolId, firstName, lastName: "Example", status: "active" }).returning({ id: students.id });
+  const [early] = await enroll("Early");
+  await setup({ action: "refresh" });
+  assert.deepEqual((await read()).ready, { PASSPILOT: false, CLASSPILOT: false, GOPILOT: false });
+  await db.delete(students).where(eq(students.id, early!.id));
   // A legacy campus using the same student domain must not silently claim
   // students. Other ready products can still start the bundle's annual term.
   const sibling = randomUUID();
@@ -210,6 +217,8 @@ test("mixed devices require scoped enrollment, sign-in, settings and explicit sa
     assert.equal(held.activated.PASSPILOT, held.termStart);
     assert.equal(held.activated.GOPILOT, held.termStart);
     await db.update(settings).set({ autoEnrollStudents: false }).where(eq(settings.schoolId, sibling));
+    // After that extra students are billed at month end, so they never hold back the next app.
+    await enroll("Extra");
     await setup({ action: "refresh" });
     const released = await read();
     assert.equal(released.setup.domainConflict, undefined);

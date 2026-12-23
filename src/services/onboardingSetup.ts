@@ -84,7 +84,10 @@ export async function refreshSetup(state: OnboardingState, tx: OnboardingTx) {
   const schoolId = school(state);
   const setup = state.setup as Setup;
   setup.rosterCount = await rosterCount(tx, schoolId);
-  const permitted = setup.rosterCount > 0 && setup.rosterCount <= state.quote.studentCount;
+  // The roster has to fit the order until the first app is active. After that extra
+  // students are billed at month end, so they never hold back the next app.
+  const started = Object.keys(state.activated).length > 0;
+  const permitted = setup.rosterCount > 0 && (started || setup.rosterCount <= state.quote.studentCount);
   for (const product of state.quote.products) {
     if (state.activated[product]) continue;
     if (product === "PASSPILOT") state.ready[product] = permitted && setup.passpilot?.step === "returned"

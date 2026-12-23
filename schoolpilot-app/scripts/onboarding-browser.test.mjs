@@ -259,6 +259,17 @@ test('GoPilot-only schools use practice dismissal records without device tasks',
   assert.equal(await page.getByText(/Chromebook/).count(), 0);
 });
 
+test('extra students hold back setup only until the first app is active', async t => {
+  const grown = { decision: 'approved', setup: { rosterCount: 181 }, paidAt: '2026-07-20', releaseReady: ['CLASSPILOT', 'PASSPILOT'] };
+  const overLimit = 'Ask SchoolPilot to update the order to cover your roster.';
+  const before = await fixture(t, grown);
+  await before.page.getByText(overLimit).first().waitFor();
+  assert.equal(await before.page.getByText(overLimit).count(), 2);
+  const after = await fixture(t, { ...grown, activated: { CLASSPILOT: '2026-08-01' }, termStart: '2026-08-01', renewalAt: '2027-08-01' });
+  await after.page.getByLabel('Teacher name').waitFor();
+  assert.equal(await after.page.getByText(overLimit).count(), 0);
+});
+
 test('a declined school can see the decision and cannot enter setup or purchasing', async t => {
   const { page } = await fixture(t, { decision: 'declined', message: 'Unable to verify the campus.' });
   await page.getByText('Unable to verify the campus.').waitFor();
