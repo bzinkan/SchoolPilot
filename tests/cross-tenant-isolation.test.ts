@@ -65,6 +65,8 @@ import {
 import { getClasspilotDashboardSnapshot } from "../dist/services/classpilotDashboardSnapshot.js";
 import { getPasspilotRules } from "../dist/services/passpilotRulesAdmin.js";
 import { getClasspilotDigitalUsage } from "../dist/services/classpilotUsageRead.js";
+import { getSchoolSeats, listSeatInvoices } from "../dist/services/schoolSeats.js";
+import { getYearlyOrder } from "../dist/services/schoolYearlyOrders.js";
 import db, { pool } from "../dist/db.js";
 import { runWithTenantContext } from "../dist/middleware/tenantContext.js";
 
@@ -994,6 +996,35 @@ describe("cross-school isolation", () => {
     const sessionsB = await inSchool(schoolB.id, () => getActiveSessionsForStudents(schoolB.id, requestedIds));
     assert.deepEqual(sessionsA.map((session: any) => session.studentId), [studentA.id]);
     assert.deepEqual(sessionsB.map((session: any) => session.studentId), [studentB.id]);
+  });
+
+  it("seat counts and extra-student invoices stay with their school", async () => {
+    await asSystem(async () => {
+      for (const [school, active] of [[schoolA, 3], [schoolB, 9]] as const) {
+        await db.execute(sql`
+          INSERT INTO school_seat_invoices (school_id, billing_month, seats_paid, active_students, products, covered_students, extra_students, yearly_cents, include_after_hours)
+          VALUES (${school.id}, '2026-11', 1, ${active}, 'PASSPILOT', 1, ${active - 1}, 400, false)
+        `);
+        await db.execute(sql`
+          INSERT INTO school_yearly_orders (school_id, source, products, student_count, after_hours)
+          VALUES (${school.id}, 'super_admin', 'PASSPILOT', ${active}, false)
+        `);
+      }
+    });
+    try {
+      const invoicesA = await inSchool(schoolA.id, () => listSeatInvoices({ schoolId: schoolA.id }));
+      assert.deepEqual(invoicesA.map((invoice) => [invoice.schoolId, invoice.extraStudents]), [[schoolA.id, 2]]);
+      const seatsA = await inSchool(schoolA.id, () => getSchoolSeats(schoolA.id));
+      const seatsB = await inSchool(schoolB.id, () => getSchoolSeats(schoolB.id));
+      assert.deepEqual([seatsA?.extrasPrepared, seatsB?.extrasPrepared], [2, 8]);
+      const orderA = await inSchool(schoolA.id, () => getYearlyOrder(schoolA.id));
+      assert.equal(orderA?.studentCount, 3);
+    } finally {
+      await asSystem(async () => {
+        await db.execute(sql`DELETE FROM school_seat_invoices WHERE school_id IN (${schoolA.id}, ${schoolB.id})`);
+        await db.execute(sql`DELETE FROM school_yearly_orders WHERE school_id IN (${schoolA.id}, ${schoolB.id})`);
+      });
+    }
   });
 
   it("updateEnrollmentSettings creates missing settings rows for legacy schools", async () => {

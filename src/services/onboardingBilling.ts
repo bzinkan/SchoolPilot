@@ -237,17 +237,23 @@ export async function issueOnboardingRenewal(stripe: Stripe, schoolId: string, e
 }
 
 // A renewal extends only access already granted. The purchase path leaves all
-// dates and license decisions to the onboarding activation transaction.
+// dates and license decisions to the onboarding activation transaction. The
+// renewal pays for the quoted students only, so the seats return to that count
+// and extra students billed for the old term come up again for the new one.
 async function renewActiveProducts(tx: OnboardingTx, state: OnboardingState, schoolId: string) {
   const current = new Date(state.renewalAt!);
   const next = new Date(current);
   next.setUTCFullYear(current.getUTCFullYear() + 1);
   if (next.getUTCMonth() !== current.getUTCMonth()) next.setUTCDate(0);
-  const [renewed] = await tx.update(schools).set({ activeUntil: next }).where(and(
+  const [renewed] = await tx.update(schools).set({
+    activeUntil: next, maxLicenses: state.quote.studentCount,
+  }).where(and(
     eq(schools.id, schoolId), eq(schools.status, "active"), eq(schools.isActive, true),
     isNull(schools.disabledAt), eq(schools.activeUntil, current),
   )).returning({ id: schools.id });
   if (!renewed) onboardingError(409, "The school term changed. Review this renewal.");
+  const { supersedeOpenSeatInvoices } = await import("./schoolSeats.js");
+  await supersedeOpenSeatInvoices(tx, schoolId, new Date());
   await tx.update(productLicenses).set({ expiresAt: next }).where(and(
     eq(productLicenses.schoolId, schoolId), eq(productLicenses.status, "active"),
     inArray(productLicenses.product, state.quote.products), eq(productLicenses.expiresAt, current),
@@ -276,6 +282,13 @@ export async function receiveOnboardingPayment(schoolId: string, invoice: Stripe
     if (!saved) onboardingError(409, "The invoice customer does not match this school.");
     if (kind === "purchase") state.paidAt = paidAt.toISOString();
     else await renewActiveProducts(tx, state, schoolId);
+    // The approved order names every app bought, before any of them is live. It
+    // never includes after-hours monitoring.
+    const { recordPaidOrder } = await import("./schoolYearlyOrders.js");
+    await recordPaidOrder(tx, "onboarding", {
+      schoolId, stripeInvoiceId: invoice.id, products: state.quote.products,
+      studentCount: state.quote.studentCount, afterHours: false,
+    });
     await auditOrder(tx, schoolId, "billing.invoice_paid", {
       invoiceId: invoice.id, onboardingId: state.id, quoteVersion: state.quote.version,
       amountPaid: invoice.amount_paid, products: state.quote.products, studentCount: state.quote.studentCount, kind,

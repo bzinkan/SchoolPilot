@@ -45,6 +45,7 @@ import { publishWS } from "../realtime/ws-redis.js";
 import { broadcastGoPilot } from "../realtime/socketio.js";
 import { runSecurityChecks } from "./securityMonitor.js";
 import { purgeExpiredPasspilotPassDenials } from "./passpilotRules.js";
+import { runSeatBillingScan } from "./schoolSeats.js";
 import { maintainPasspilotAppointments } from "./passpilotAppointmentsLifecycle.js";
 import {
   getStaffIdentityIntegrityScanIntervalMinutes,
@@ -362,11 +363,13 @@ export function startScheduler(socketIo: SocketServer | null = null) {
     // written while the mode was on still expire after it is turned off.
     if (tickCount % 60 === 0) {
       scheduleLockedJob("purgePasspilotPassDenials", purgePasspilotPassDenials);
+      scheduleLockedJob("prepareSeatInvoices", prepareSeatInvoices);
     }
     // Fire and forget — runs through the mutex and dedicated pool
     scheduleLockedJob("runHeavyJobsSerially", runHeavyJobsSerially);
   }, 60 * 1000);
   scheduleLockedJob("purgePasspilotPassDenials", purgePasspilotPassDenials);
+  scheduleLockedJob("prepareSeatInvoices", prepareSeatInvoices);
   scheduleLockedJob("maintainPasspilotAppointments", async () => { try { await maintainPasspilotAppointments(schedulerPool); } catch { console.error(JSON.stringify({ event: "passpilot_appointments_maintenance_failed" })); } });
   scheduleLockedJob("checkDismissalTimes", checkDismissalTimes);
   scheduleLockedJob("autoCompleteStaleGoPilotSessions", autoCompleteStaleGoPilotSessions);
@@ -2329,6 +2332,23 @@ async function purgePasspilotPassDenials() {
   } catch (err) {
     console.error("[PassPilotRules] Denial retention purge failed");
     errorMonitor.trackError("scheduler_failure", err as Error, { job: "purgePasspilotPassDenials" });
+  }
+}
+
+// Notes which schools are over their paid seats and, on the last day of each
+// school's own month, prepares its extra-student invoice for a super admin.
+async function prepareSeatInvoices() {
+  try {
+    const scan = await runSeatBillingScan(schedulerDb);
+    if (scan.prepared > 0) {
+      console.log(JSON.stringify({ event: "seat_invoices_prepared", count: scan.prepared }));
+    }
+    if (scan.failed > 0) {
+      throw new Error(`Seat billing failed for ${scan.failed} school(s)`);
+    }
+  } catch (err) {
+    console.error("[SeatBilling] Scan failed");
+    errorMonitor.trackError("scheduler_failure", err as Error, { job: "prepareSeatInvoices" });
   }
 }
 

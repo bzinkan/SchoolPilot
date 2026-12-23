@@ -38,6 +38,7 @@ export default defineConfig({
     "./src/schema/mydeskImports.ts",
     "./src/schema/mydeskPreferences.ts",
     "./src/schema/schoolDiscipline.ts",
+    "./src/schema/schoolSeats.ts",
   ],
   out: "./migrations",
   dialect: "postgresql",

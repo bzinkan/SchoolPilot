@@ -4,6 +4,7 @@ import { ArrowLeft, BookOpen, CalendarDays, ChartNoAxesColumn, ChevronDown, Chev
 import { useAuth } from '../../../../contexts/AuthContext';
 import { useClassPilotAuth } from '../../../../hooks/useClassPilotAuth';
 import { ThemeToggle } from '../../../../components/ThemeToggle';
+import SeatNotice from '../../../../shared/components/SeatNotice';
 import { Button } from '../../../../components/ui/button';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from '../../../../components/ui/sheet';
 import { useAdminNavigation } from '../../hooks/useAdminNavigation';
@@ -141,6 +142,6 @@ export default function ClassPilotAdminLayout() {
   return <AdminNavigationProvider key={scopeKey} scopeKey={scopeKey}>
     <AdminShellFrame route={route} schoolName={school?.name} displayName={currentUser?.displayName}
       emailEnabled={currentUser?.mailpilotEntitled} onLogout={logout}
-      themeMenu={<AdminDashboardThemeMenu schoolId={activeSchoolId} viewerId={currentUser?.id} timeZone={school?.schoolTimezone || school?.timezone} />}><Outlet /></AdminShellFrame>
+      themeMenu={<AdminDashboardThemeMenu schoolId={activeSchoolId} viewerId={currentUser?.id} timeZone={school?.schoolTimezone || school?.timezone} />}><SeatNotice className={route.id === 'overview' ? 'mt-6' : 'mb-5'} /><Outlet /></AdminShellFrame>
   </AdminNavigationProvider>;
 }

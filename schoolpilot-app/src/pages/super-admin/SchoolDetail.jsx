@@ -3,6 +3,9 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { ThemeToggle } from '../../components/ThemeToggle';
 import api from '../../shared/utils/api';
 import { calculateInvoicePreview, formatCents } from '../../shared/utils/pricing';
+import { coveredSeatsLabel, orderToConfirmLabel, overSeatsLabel } from '../../shared/utils/seatNotice';
+import SeatInvoiceList from './SeatInvoiceList';
+import YearlyOrder from './YearlyOrder';
 
 const statusColors = {
   active: 'bg-green-100 text-green-800',
@@ -105,7 +108,10 @@ export default function SchoolDetail() {
 
   const handleSave = async () => {
     try {
-      await api.patch(`/super-admin/schools/${id}`, editForm);
+      const changes = { ...editForm };
+      // Payments and the yearly order set a paying school's seats.
+      if (school.seats?.hasRecordedPayment) delete changes.maxLicenses;
+      await api.patch(`/super-admin/schools/${id}`, changes);
       setEditing(false);
       setError(null);
       loadSchool();
@@ -438,6 +444,17 @@ export default function SchoolDetail() {
         <div className="bg-white rounded-xl border border-slate-200 p-4 text-center">
           <p className="text-2xl font-bold text-slate-900">{studentCount}</p>
           <p className="text-sm text-slate-500">Students</p>
+          {overSeatsLabel(school.seats) && (
+            <p className="mt-1 text-xs font-medium text-amber-700">
+              {overSeatsLabel(school.seats)} ({school.seats.seatsPaid} seats paid for)
+            </p>
+          )}
+          {coveredSeatsLabel(school.seats) && (
+            <p className="mt-1 text-xs text-slate-500">{coveredSeatsLabel(school.seats)}</p>
+          )}
+          {orderToConfirmLabel(school.seats) && (
+            <p className="mt-1 text-xs font-medium text-amber-700">{orderToConfirmLabel(school.seats)}</p>
+          )}
         </div>
       </div>
 
@@ -549,6 +566,14 @@ export default function SchoolDetail() {
             </button>
           )}
         </div>
+      </div>
+
+      <YearlyOrder school={school} onSaved={loadSchool} />
+
+      {/* Extra students */}
+      <div className="bg-white rounded-xl border border-slate-200 p-6 mb-6">
+        <h2 className="font-semibold text-slate-900 mb-4">Extra Student Invoices</h2>
+        <SeatInvoiceList schoolId={school.id} onChanged={() => { loadSchool(); loadBilling(); }} />
       </div>
 
       {/* Billing & Invoicing */}
@@ -1023,11 +1048,11 @@ export default function SchoolDetail() {
                   <option value="suspended">Suspended</option>
                 </select>
               </div>
-              <div>
+              {!school.seats?.hasRecordedPayment && <div>
                 <label className="text-xs text-slate-500">Max Licenses</label>
                 <input type="number" value={editForm.maxLicenses} onChange={(e) => setEditForm({...editForm, maxLicenses: parseInt(e.target.value) || 0})}
                   className="w-full px-3 py-1.5 border border-slate-300 rounded text-sm" />
-              </div>
+              </div>}
               <div>
                 <label className="text-xs text-slate-500">Billing Email</label>
                 <input type="email" value={editForm.billingEmail} onChange={(e) => setEditForm({...editForm, billingEmail: e.target.value})}
@@ -1037,7 +1062,7 @@ export default function SchoolDetail() {
           ) : (
             <div className="space-y-2 text-sm">
               <div className="flex justify-between"><span className="text-slate-500">Domain</span><span>{school.domain || '—'}</span></div>
-              <div className="flex justify-between"><span className="text-slate-500">Max Licenses</span><span>{school.maxLicenses ?? '—'}</span></div>
+              <div className="flex justify-between"><span className="text-slate-500">{school.seats?.hasRecordedPayment ? 'Seats paid for' : 'Max Licenses'}</span><span>{school.maxLicenses ?? '—'}</span></div>
               <div className="flex justify-between"><span className="text-slate-500">Billing Email</span><span className="text-xs">{school.billingEmail || '—'}</span></div>
               <div className="flex justify-between"><span className="text-slate-500">Created</span><span>{formatDate(school.createdAt)}</span></div>
               <div className="flex justify-between"><span className="text-slate-500">ID</span><span className="font-mono text-xs">{school.id?.substring(0, 8)}</span></div>

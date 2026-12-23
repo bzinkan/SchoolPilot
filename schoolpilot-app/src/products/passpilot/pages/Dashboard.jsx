@@ -4,6 +4,7 @@ import '../dashboard.css';
 import { useNative } from '../../../contexts/NativeContext';
 import { usePassPilotAuth } from '../../../hooks/usePassPilotAuth';
 import SchoolDayClosureNotice from '../../../shared/components/SchoolDayClosureNotice';
+import SeatNotice from '../../../shared/components/SeatNotice';
 import AppShell from '../components/AppShell';
 import PassesTab from '../components/tabs/PassesTab';
 import MyClassTab from '../components/tabs/MyClassTab';
@@ -81,6 +82,7 @@ export default function Dashboard() {
   return (
     <AppShell currentTab={currentTab} dashboardClass={dashboardClass}>
       <SchoolDayClosureNotice product="passpilot" />
+      {['setup', 'billing'].includes(currentTab) && <SeatNotice className="mx-4 mt-4" />}
       {renderTabContent()}
     </AppShell>
   );

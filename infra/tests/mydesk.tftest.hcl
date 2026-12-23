@@ -443,11 +443,27 @@ run "classpilot_apps_target" {
   }
   assert {
     condition = (
-      length(local.rls_post_expand_tables) == 142 &&
       length(local.rls_configured_tables) == 142 &&
       toset(local.rls_configured_tables) == toset(concat(local.rls_registry.inventories.classpilotTodaySchedulePostExpand.tables, ["classpilot_app_buttons", "classpilot_app_button_preferences"])) &&
+      length(setsubtract(toset(local.rls_configured_tables), toset(local.rls_post_expand_tables))) == 0
+    )
+    error_message = "The preserved app-button inventory must append only the two app-button tables after the historical 140 tables."
+  }
+}
+
+run "school_seat_billing_target" {
+  command = plan
+  variables {
+    environment        = "test"
+    rls_enabled_tables = join(",", jsondecode(file("../src/config/rlsRegistry.json")).inventories.schoolSeatBillingPostExpand.tables)
+  }
+  assert {
+    condition = (
+      length(local.rls_post_expand_tables) == 145 &&
+      length(local.rls_configured_tables) == 145 &&
+      toset(local.rls_configured_tables) == toset(concat(local.rls_registry.inventories.classpilotAppsPostExpand.tables, ["school_seat_overages", "school_seat_invoices", "school_yearly_orders"])) &&
       toset(local.rls_post_expand_tables) == toset(local.rls_configured_tables)
     )
-    error_message = "The current app-button inventory must preserve the historical 140 tables and append only the two app-button tables."
+    error_message = "The current seat billing inventory must preserve the historical 142 tables and append only the three seat billing tables."
   }
 }

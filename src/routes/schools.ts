@@ -42,6 +42,8 @@ import {
 } from "../services/passpilotAccess.js";
 import { runWithTenantContext } from "../middleware/tenantContext.js";
 import { logAudit } from "../services/audit.js";
+import { getSchoolSeats } from "../services/schoolSeats.js";
+import { buildSeatNotice } from "../services/schoolSeatMath.js";
 
 const router = Router();
 
@@ -240,6 +242,25 @@ router.get(
   } catch (err) {
     next(err);
   }
+  }
+);
+
+// GET /api/schools/:schoolId/seat-notice - Paid seats against active students
+// School admins only. Counts and what happens next, never a price; null when
+// the school is within its seats. Going over never blocks anything.
+router.get(
+  "/:schoolId/seat-notice",
+  requireSchoolContext,
+  requireActiveSchool,
+  requireRole("admin", "school_admin"),
+  async (req, res, next) => {
+    try {
+      const seats = await getSchoolSeats(scopedSchoolId(req, res));
+      res.setHeader("Cache-Control", "no-store");
+      return res.json({ notice: seats ? buildSeatNotice(seats, new Date()) : null });
+    } catch (err) {
+      next(err);
+    }
   }
 );
 

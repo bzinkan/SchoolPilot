@@ -23,7 +23,7 @@ const productionTfvars = readFileSync(new URL("../infra/production.tfvars", impo
 const rlsRegistry = JSON.parse(
   readFileSync(new URL("../src/config/rlsRegistry.json", import.meta.url), "utf8"),
 ) as {
-  reviewedEnablementRequests: { classpilotClassTools: string[]; passpilotKioskSchedule: string[]; mydesk: string[]; mydeskSeating: string[]; mydeskImports: string[]; mydeskReconciliation: string[]; mydeskWorkspaceAndDiscipline: string[]; studentInformation: string[]; classpilotTeacherPreferences: string[]; importProcessingStages: string[]; passpilotRules: string[]; classpilotUsageRollups: string[]; classpilotUsageRollupDays: string[]; passpilotAppointments: string[]; classpilotPrivateChatLifecycle:string[]; classpilotApps:string[]; classpilotWindowsBrowser:string[]; classpilotTodaySchedule:string[] };
+  reviewedEnablementRequests: { classpilotClassTools: string[]; passpilotKioskSchedule: string[]; mydesk: string[]; mydeskSeating: string[]; mydeskImports: string[]; mydeskReconciliation: string[]; mydeskWorkspaceAndDiscipline: string[]; studentInformation: string[]; classpilotTeacherPreferences: string[]; importProcessingStages: string[]; passpilotRules: string[]; classpilotUsageRollups: string[]; classpilotUsageRollupDays: string[]; passpilotAppointments: string[]; classpilotPrivateChatLifecycle:string[]; classpilotApps:string[]; classpilotWindowsBrowser:string[]; classpilotTodaySchedule:string[]; schoolSeatBilling:string[] };
   inventories: {
     historicalObservedProduction: { count: number; tables: string[] };
     schoolPilot270PostExpand: { count: number; tables: string[] };
@@ -42,6 +42,7 @@ const rlsRegistry = JSON.parse(
     classpilotWindowsBrowserPostExpand: { count: number; tables: string[] };
     classpilotTodaySchedulePostExpand: { count: number; tables: string[] };
     classpilotAppsPostExpand: { count: number; tables: string[] };
+    schoolSeatBillingPostExpand: { count: number; tables: string[] };
   };
 };
 
@@ -73,6 +74,21 @@ function environmentValue(definition: ReturnType<typeof taskDefinition>, name: s
 }
 
 describe("one-release RLS table enablement", () => {
+  it("seat billing admits its reviewed tables together on API and worker", () => {
+    const previous = rlsRegistry.inventories.classpilotAppsPostExpand.tables;
+    const tables = ["school_seat_overages", "school_seat_invoices", "school_yearly_orders"];
+    assert.deepEqual(rlsRegistry.reviewedEnablementRequests.schoolSeatBilling, tables);
+    const table = tables.join(",");
+    const api = taskDefinition("api", previous), worker = taskDefinition("scheduler-worker", previous);
+    verifyLiveRlsEnablementSources({ apiTaskDefinition: api, workerTaskDefinition: worker, table });
+    const candidates = [{ taskDefinition: api, containerName: "api" }, { taskDefinition: worker, containerName: "scheduler-worker" }];
+    for (const candidate of candidates) addReviewedRlsTable(candidate.taskDefinition, { containerName: candidate.containerName, table });
+    verifyEnabledRlsCandidates({ taskDefinitions: candidates, table, expectedPreviousTables: previous });
+    assert.deepEqual(environmentValue(api, "RLS_ENABLED_TABLES")?.split(","), rlsRegistry.inventories.schoolSeatBillingPostExpand.tables);
+    for (const incomplete of [tables[0], tables.slice(0, 2).join(","), [...tables].reverse().join(",")]) {
+      assert.throws(() => addReviewedRlsTable(taskDefinition("api", previous), { containerName: "api", table: incomplete }), /reviewed/);
+    }
+  });
   it("app buttons admit both reviewed tables together on API and worker", () => {
     const previous = rlsRegistry.inventories.classpilotTodaySchedulePostExpand.tables;
     const tables = ["classpilot_app_buttons", "classpilot_app_button_preferences"];
@@ -385,6 +401,7 @@ describe("one-release RLS table enablement", () => {
       ...rlsRegistry.reviewedEnablementRequests.classpilotWindowsBrowser,
       ...rlsRegistry.reviewedEnablementRequests.classpilotTodaySchedule,
       ...rlsRegistry.reviewedEnablementRequests.classpilotApps,
+      ...rlsRegistry.reviewedEnablementRequests.schoolSeatBilling,
     ]);
     const api = taskDefinition("api");
     const worker = taskDefinition("scheduler-worker");

@@ -84,6 +84,7 @@ const SASchoolsList = lazy(() => import('./pages/super-admin/SchoolsList'));
 const SASchoolDetail = lazy(() => import('./pages/super-admin/SchoolDetail'));
 const SACreateSchool = lazy(() => import('./pages/super-admin/CreateSchool'));
 const SAInquiries = lazy(() => import('./pages/super-admin/Inquiries'));
+const SASeatInvoices = lazy(() => import('./pages/super-admin/SeatInvoices'));
 const SAMonitoring = lazy(() => import('./pages/super-admin/Monitoring'));
 const SASoc2 = lazy(() => import('./pages/super-admin/Soc2'));
 
@@ -277,6 +278,7 @@ function AppRoutes() {
             <Route path="/super-admin/schools/new" element={<SACreateSchool />} />
             <Route path="/super-admin/schools/:id" element={<SASchoolDetail />} />
             <Route path="/super-admin/inquiries" element={<SAInquiries />} />
+            <Route path="/super-admin/seat-invoices" element={<SASeatInvoices />} />
             <Route path="/super-admin/monitoring" element={<SAMonitoring />} />
             <Route path="/super-admin/soc2" element={<SASoc2 />} />
           </>
