@@ -4,13 +4,18 @@ import { test } from "node:test";
 import pg from "pg";
 import { schoolPilot27ExpandMigrations } from "../src/db/migrations27.js";
 import { SCHOOL_SEAT_BILLING_SQL, schoolSeatBillingMigration } from "../src/db/schoolSeatBillingMigration.js";
+import { SCHOOL_SEAT_CREDITS_SQL, schoolSeatCreditsMigration } from "../src/db/schoolSeatCreditsMigration.js";
 
 const TABLES = ["school_seat_invoices", "school_seat_overages", "school_yearly_orders"];
 
-test("seat billing migration is an additive expand migration with a verified checksum", () => {
-  assert.equal(schoolSeatBillingMigration.mode, "transactional");
-  assert.equal(schoolSeatBillingMigration.checksum, createHash("sha256").update(SCHOOL_SEAT_BILLING_SQL).digest("hex"));
-  assert.equal(schoolPilot27ExpandMigrations.filter((row) => row.id === schoolSeatBillingMigration.id).length, 1);
+test("seat billing migrations are additive expand migrations with verified checksums", () => {
+  for (const [migration, source] of [[schoolSeatBillingMigration, SCHOOL_SEAT_BILLING_SQL], [schoolSeatCreditsMigration, SCHOOL_SEAT_CREDITS_SQL]] as const) {
+    assert.equal(migration.mode, "transactional");
+    assert.equal(migration.checksum, createHash("sha256").update(source).digest("hex"));
+    assert.equal(schoolPilot27ExpandMigrations.filter((row) => row.id === migration.id).length, 1);
+  }
+  const position = (id: string) => schoolPilot27ExpandMigrations.findIndex((row) => row.id === id);
+  assert.ok(position(schoolSeatBillingMigration.id) < position(schoolSeatCreditsMigration.id));
 });
 
 test("seat billing migration repeats safely and isolates schools under a non-owner role", async (context) => {
@@ -37,6 +42,7 @@ test("seat billing migration repeats safely and isolates schools under a non-own
       await client.query(insertOrder, [school, "invoice", "in_first", 200]);
     }
     await schoolSeatBillingMigration.apply(client);
+    for (let run = 0; run < 2; run += 1) await schoolSeatCreditsMigration.apply(client);
     for (const table of TABLES) {
       assert.equal((await client.query(`SELECT count(*)::int AS count FROM ${table}`)).rows[0].count, 2);
     }
@@ -77,6 +83,10 @@ test("seat billing migration repeats safely and isolates schools under a non-own
       await rejected("23514", "UPDATE school_seat_invoices SET status='unknown' WHERE school_id=$1", [schools[0]]);
       // An invoice cannot be sent before it has a total.
       await rejected("23514", "UPDATE school_seat_invoices SET status='sent' WHERE school_id=$1", [schools[0]]);
+      // A credit is never more than the invoice was for.
+      await rejected("23514", "UPDATE school_seat_invoices SET credited_students=13 WHERE school_id=$1", [schools[0]]);
+      await rejected("23514", "UPDATE school_seat_invoices SET credited_cents=1 WHERE school_id=$1", [schools[0]]);
+      await rejected("23514", "UPDATE school_seat_invoices SET total_cents=2400,credited_cents=2401 WHERE school_id=$1", [schools[0]]);
       await rejected("23514", "UPDATE school_seat_overages SET closed_month='November' WHERE school_id=$1", [schools[0]]);
       // One yearly invoice is one order, and only a super admin has none.
       await rejected("23505", insertOrder, [schools[0], "invoice", "in_first", 200]);

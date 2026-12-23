@@ -14,6 +14,12 @@ import {
   seatInvoiceView,
   updateSeatInvoice,
 } from "../../services/schoolSeats.js";
+import {
+  cancelSeatInvoice,
+  correctSeatInvoice,
+  finishCorrection,
+  previewCorrection,
+} from "../../services/seatInvoiceCredits.js";
 import { confirmYearlyOrder, yearlyOrderView } from "../../services/schoolYearlyOrders.js";
 import { checkSeatInvoice, sendSeatInvoice } from "../../services/seatInvoiceStripe.js";
 import { getStripe } from "../../services/stripeClient.js";
@@ -30,6 +36,17 @@ const changesSchema = revisionSchema.extend({
   extraStudents: z.number().int().min(1).max(100_000).optional(),
   monthsLeft: z.number().int().min(1).max(60).optional(),
   yearlyCents: z.number().int().min(1).max(MAXIMUM_INVOICE_CENTS).optional(),
+}).strict();
+const correctionSchema = revisionSchema.extend({
+  // None at all for an invoice that should not have been there.
+  extraStudents: z.number().int().min(0).max(100_000).optional(),
+  monthsLeft: z.number().int().min(1).max(60).optional(),
+  yearlyCents: z.number().int().min(0).max(MAXIMUM_INVOICE_CENTS).optional(),
+}).strict();
+const approvalSchema = correctionSchema.extend({
+  // The credit that was on screen when it was approved.
+  creditCents: z.number().int().min(1),
+  reason: z.string().trim().min(3).max(200),
 }).strict();
 const products = Object.keys(PRODUCT_PRICING) as [ProductKey, ...ProductKey[]];
 const orderSchema = z.object({
@@ -125,6 +142,36 @@ router.post("/:id/check", ...authWithoutTenantBinding, handle(async (req, res) =
   const stripe = await getStripe();
   if (!stripe) return res.status(503).json({ error: "Stripe not configured" });
   const invoice = await checkSeatInvoice(stripe, { id: idOf(req), actorId: actorOf(req) });
+  return res.json({ invoice: seatInvoiceView(invoice) });
+}));
+
+router.post("/:id/correction-preview", ...auth, handle(async (req, res) => {
+  const { revision, ...changes } = correctionSchema.parse(req.body);
+  res.json({ correction: await previewCorrection({ id: idOf(req), revision, changes }) });
+}));
+
+router.post("/:id/correct", ...authWithoutTenantBinding, handle(async (req, res) => {
+  const { revision, creditCents, reason, ...changes } = approvalSchema.parse(req.body);
+  const stripe = await getStripe();
+  if (!stripe) return res.status(503).json({ error: "Stripe not configured" });
+  const invoice = await correctSeatInvoice(stripe, {
+    id: idOf(req), revision, changes, amountCents: creditCents, reason, actorId: actorOf(req),
+  });
+  return res.json({ invoice: seatInvoiceView(invoice) });
+}));
+
+router.post("/:id/finish-correction", ...authWithoutTenantBinding, handle(async (req, res) => {
+  const stripe = await getStripe();
+  if (!stripe) return res.status(503).json({ error: "Stripe not configured" });
+  const invoice = await finishCorrection(stripe, { id: idOf(req), actorId: actorOf(req) });
+  return res.json({ invoice: seatInvoiceView(invoice) });
+}));
+
+router.post("/:id/cancel", ...authWithoutTenantBinding, handle(async (req, res) => {
+  const { revision } = revisionSchema.parse(req.body);
+  const stripe = await getStripe();
+  if (!stripe) return res.status(503).json({ error: "Stripe not configured" });
+  const invoice = await cancelSeatInvoice(stripe, { id: idOf(req), revision, actorId: actorOf(req) });
   return res.json({ invoice: seatInvoiceView(invoice) });
 }));
 

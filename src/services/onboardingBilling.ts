@@ -44,6 +44,11 @@ export function checkPurchaseOrder(state: OnboardingState, body: unknown): strin
   return differences;
 }
 
+// An extra-student invoice that was corrected after it was paid leaves a credit
+// on the school's Stripe account, which Stripe takes off its next invoice.
+const accountCreditUsed = ({ starting_balance: before, ending_balance: after }: Stripe.Invoice) =>
+  Math.max(0, (after ?? 0) - (before ?? 0));
+
 // The webhook signature authenticates the event. Bind it to our persisted invoice
 // and customer too, so a manually created Stripe invoice cannot grant a purchase.
 export function classifyPaidInvoice(state: OnboardingState, invoice: Stripe.Invoice) {
@@ -58,7 +63,8 @@ export function classifyPaidInvoice(state: OnboardingState, invoice: Stripe.Invo
       !sameProducts(meta.products?.split(","), quote.products) ||
       !invoice.id || customerId !== state.stripeCustomerId || invoice.status !== "paid" ||
       invoice.currency !== "usd" || invoice.total !== quote.totalCents ||
-      invoice.amount_paid !== quote.totalCents || invoice.amount_remaining !== 0) return "reject";
+      invoice.amount_paid + accountCreditUsed(invoice) !== quote.totalCents ||
+      invoice.amount_remaining !== 0) return "reject";
   if (invoice.id === state.invoiceId && meta.purpose === "onboarding") {
     return state.paidAt ? "duplicate" : "purchase";
   }
@@ -121,7 +127,8 @@ export async function issueAnnualInvoice(stripe: Stripe, order: AnnualOrder) {
       final.currency !== "usd" || !final.hosted_invoice_url)) {
     throw new Error("Unexpected finalized invoice. Check the saved order before sending it.");
   }
-  await stripe.invoices.sendInvoice(invoice.id, {}, options("send"));
+  // Nothing is left to send when a credit on the account covered all of it.
+  if (final.status !== "paid") await stripe.invoices.sendInvoice(invoice.id, {}, options("send"));
   return final;
 }
 

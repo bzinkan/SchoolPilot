@@ -950,3 +950,181 @@ describe("never billing an extra student twice", { concurrency: false }, () => {
     assert.deepEqual((await invoicesOf(id)).map((row) => [row.status, row.extraStudents]), [["void", 12], ["prepared", 12]]);
   });
 });
+
+describe("correcting a sent or paid invoice", { concurrency: false }, () => {
+  const reason = "Made-up reason";
+  const act = (invoice: { id: string }, action: string, body: object = {}) => seatApi("POST", `/${invoice.id}/${action}`, body);
+
+  async function paidSchool(label: string) {
+    const made = await sentSchool(label);
+    await deliver("invoice.paid", stripe.pay(made.stripeId));
+    return { ...made, invoice: await onlyInvoice(made.id) };
+  }
+
+  it("shows the numbers first, then lowers what an unpaid invoice asks for", async () => {
+    // 12 extra at $4 a year for 6 months is $24; 5 extra is $10.
+    const { id, invoice, stripeId } = await sentSchool("credit-unpaid");
+    const preview = await act(invoice, "correction-preview", { revision: invoice.revision, extraStudents: 5 });
+    const { billedCents, correctedCents, amountCents, studentsRemoved, seatsRemoved, toBalance } = preview.body.correction;
+    assert.deepEqual([billedCents, correctedCents, amountCents, studentsRemoved, seatsRemoved, toBalance],
+      [2_400, 1_000, 1_400, 7, 0, false]);
+    assert.equal(stripe.creditNoteStore.length, 0);
+
+    const other = await act(invoice, "correct", { revision: invoice.revision, extraStudents: 5, creditCents: 1_399, reason });
+    assert.deepEqual([other.status, other.body.code, stripe.creditNoteStore.length], [409, "STALE", 0]);
+    const done = await act(invoice, "correct", { revision: invoice.revision, extraStudents: 5, creditCents: 1_400, reason });
+    assert.equal(done.status, 200, done.text);
+    const again = await act(invoice, "correct", { revision: invoice.revision, extraStudents: 5, creditCents: 1_400, reason });
+    assert.deepEqual([again.status, stripe.creditNoteStore.length], [409, 1]);
+    assert.equal((await seatsOf(id)).extrasBilled, 5);
+
+    await deliver("invoice.paid", stripe.pay(stripeId));
+    const row = await onlyInvoice(id);
+    assert.deepEqual([row.extraStudents, row.totalCents, row.amountPaidCents], [12, 2_400, 1_000]);
+    assert.equal((await readSchool(id)).school.maxLicenses, 205);
+  });
+
+  it("puts a paid correction on the school's account and takes the seats back", async () => {
+    const { id, invoice } = await paidSchool("credit-paid");
+    const done = await act(invoice, "correct", { revision: invoice.revision, extraStudents: 5, creditCents: 1_400, reason });
+    assert.equal(done.status, 200, done.text);
+    const { school } = await readSchool(id);
+    assert.deepEqual([school.maxLicenses, school.totalPaid, stripe.balanceOf(school.stripeCustomerId!)], [205, 62_400, -1_400]);
+    assert.ok((await auditActions(id)).includes("billing.extra_seats_credit_issued"));
+  });
+
+  it("leaves the seats alone when a yearly order set them later", async () => {
+    const { id, invoice } = await paidSchool("credit-later-order");
+    await yearlyPaid(id, 215);
+    const done = await act(invoice, "correct", { revision: invoice.revision, extraStudents: 0, creditCents: 2_400, reason });
+    assert.equal(done.status, 200, done.text);
+    assert.equal((await readSchool(id)).school.maxLicenses, 215);
+  });
+
+  it("never credits twice when Stripe's answer is lost, and undoes a refused one", async () => {
+    const { id, invoice } = await paidSchool("credit-lost");
+    stripe.loseNextAnswer("creditNotes.create");
+    const lost = await act(invoice, "correct", { revision: invoice.revision, extraStudents: 5, creditCents: 1_400, reason });
+    assert.deepEqual([lost.status, lost.body.code], [502, "CREDIT_UNFINISHED"]);
+    assert.equal((await readSchool(id)).school.maxLicenses, 212);
+    const finished = await Promise.all([act(invoice, "finish-correction"), act(invoice, "finish-correction")]);
+    assert.ok(finished.some((response) => response.status === 200));
+    assert.equal(stripe.creditNoteStore.length, 1);
+    const row = await onlyInvoice(id);
+    assert.deepEqual([row.creditedCents, row.creditedStudents, (await readSchool(id)).school.maxLicenses], [1_400, 7, 205]);
+  });
+
+  it("asks for a fresh look when the school paid meanwhile", async () => {
+    const { id, invoice, stripeId } = await sentSchool("credit-race");
+    stripe.pay(stripeId);
+    const done = await act(invoice, "correct", { revision: invoice.revision, extraStudents: 5, creditCents: 1_400, reason });
+    assert.deepEqual([done.status, done.body.code, stripe.creditNoteStore.length], [409, "CHANGED", 0]);
+    assert.equal((await onlyInvoice(id)).status, "paid");
+  });
+
+  it("undoes a credit Stripe refused, or one approved before the school paid", async () => {
+    const { id, invoice, stripeId } = await sentSchool("credit-refused");
+    const stored = stripe.invoiceStore.get(stripeId)!;
+    // Stripe makes nothing, and the school pays before anyone presses Finish.
+    stripe.failNext("creditNotes.create");
+    const first = await act(invoice, "correct", { revision: invoice.revision, extraStudents: 5, creditCents: 1_400, reason });
+    assert.equal(first.body.code, "CREDIT_UNFINISHED");
+    const waiting = await onlyInvoice(id);
+    assert.deepEqual([waiting.credits.length, waiting.creditedCents], [1, 0]);
+    for (const [action, body] of [["cancel", {}], ["correct", { extraStudents: 5, creditCents: 1_400, reason }]] as const) {
+      const blocked = await act(invoice, action, { revision: waiting.revision, ...body });
+      assert.deepEqual([blocked.status, blocked.body.code], [409, "CREDIT_UNFINISHED"]);
+    }
+    stripe.pay(stripeId);
+    const finish = await act(invoice, "finish-correction");
+    assert.deepEqual([finish.status, finish.body.code], [409, "CHANGED"]);
+    const paid = await onlyInvoice(id);
+    assert.deepEqual([paid.status, paid.credits.length, (await readSchool(id)).school.maxLicenses], ["paid", 0, 212]);
+    assert.equal((await act(invoice, "finish-correction")).body.code, "NOTHING_TO_FINISH");
+
+    // Refused outright: Stripe no longer has the invoice in a state it credits.
+    stored.status = "void";
+    const refused = await act(invoice, "correct", { revision: paid.revision, extraStudents: 5, creditCents: 1_400, reason });
+    assert.deepEqual([refused.status, refused.body.code], [502, "STRIPE_REFUSED"]);
+    assert.deepEqual([(await onlyInvoice(id)).credits.length, stripe.creditNoteStore.length], [0, 0]);
+  });
+
+  it("makes one credit from two approvals at the same moment, and corrects a correction", async () => {
+    const { id, invoice } = await paidSchool("credit-twice");
+    const body = { revision: invoice.revision, extraStudents: 5, creditCents: 1_400, reason };
+    const both = await Promise.all([act(invoice, "correct", body), act(invoice, "correct", body)]);
+    assert.deepEqual(both.map((response) => response.status).sort(), [200, 409]);
+    assert.equal(stripe.creditNoteStore.length, 1);
+
+    const { revision } = await onlyInvoice(id);
+    const refusals = [[{ extraStudents: 6 }, "MORE_STUDENTS"], [{}, "NOT_LOWER"], [{ monthsLeft: 7 }, "NOT_LOWER"]] as const;
+    for (const [changes, code] of refusals) {
+      assert.equal((await act(invoice, "correction-preview", { revision, ...changes })).body.code, code);
+    }
+    // The other students stay paid for: only the price was wrong.
+    const second = await act(invoice, "correct", { revision, yearlyCents: 0, creditCents: 1_000, reason });
+    assert.equal(second.status, 200, second.text);
+    const { corrected, credits } = second.body.invoice;
+    assert.deepEqual([corrected.extraStudents, corrected.totalCents, credits.length], [5, 0, 2]);
+    assert.equal((await readSchool(id)).school.maxLicenses, 205);
+    assert.doesNotMatch(second.text, new RegExp(superId));
+  });
+
+  it("does not credit an invoice that was already credited in Stripe itself", async () => {
+    const { invoice, stripeId } = await sentSchool("credit-by-hand");
+    await stripe.creditNotes.create({ invoice: stripeId, amount: 500, metadata: {} });
+    const done = await act(invoice, "correct", { revision: invoice.revision, extraStudents: 5, creditCents: 1_400, reason });
+    assert.deepEqual([done.status, done.body.code, stripe.creditNoteStore.length], [409, "CREDITED_IN_STRIPE", 1]);
+  });
+
+  it("wants an unpaid invoice canceled when nothing would be left to pay", async () => {
+    const { invoice } = await sentSchool("credit-all");
+    const preview = await act(invoice, "correction-preview", { revision: invoice.revision, extraStudents: 0 });
+    assert.deepEqual([preview.status, preview.body.code], [409, "CANCEL_INSTEAD"]);
+  });
+
+  it("prices a later unsent invoice again", async () => {
+    const { id, invoice } = await sentSchool("credit-later-invoice");
+    await addStudents(id, 5);
+    await scan(DECEMBER_END);
+    assert.equal((await invoicesOf(id))[1]!.extraStudents, 5);
+    const done = await act(invoice, "correct", { revision: invoice.revision, extraStudents: 5, creditCents: 1_400, reason });
+    assert.equal(done.status, 200, done.text);
+    const later = (await invoicesOf(id))[1]!;
+    assert.deepEqual([later.status, later.coveredStudents, later.extraStudents], ["prepared", 205, 12]);
+  });
+
+  it("lets the school's credit pay for its next extras invoice", async () => {
+    const { id, invoice } = await paidSchool("credit-spent");
+    assert.equal((await act(invoice, "correct", { revision: invoice.revision, extraStudents: 5, creditCents: 1_400, reason })).status, 200);
+    // The 7 are really there: 7 at $4 a year for 5 months is $11.67.
+    await scan(DECEMBER_END);
+    const next = (await invoicesOf(id))[1]!;
+    assert.deepEqual([next.extraStudents, next.totalCents], [7, 1_167]);
+    const sent = await act(next, "send", { revision: next.revision });
+    assert.deepEqual([sent.status, sent.body.invoice.status, sent.body.invoice.amountPaidCents], [200, "paid", 0]);
+    assert.ok(sent.body.invoice.invoiceUrl);
+    const { school } = await readSchool(id);
+    assert.deepEqual([school.maxLicenses, school.totalPaid, stripe.balanceOf(school.stripeCustomerId!)], [212, 62_400, -233]);
+  });
+
+  it("is out of reach for school staff, and needs a reason", async () => {
+    const { id, invoice } = await sentSchool("credit-access");
+    const token = await staffToken(id, "admin");
+    for (const action of ["correction-preview", "correct", "finish-correction", "cancel"]) {
+      assert.equal((await api("POST", `/super-admin/seat-invoices/${invoice.id}/${action}`, token, {})).status, 403);
+    }
+    const silent = await act(invoice, "correct", { revision: invoice.revision, extraStudents: 5, creditCents: 1_400, reason: "  " });
+    assert.deepEqual([silent.status, stripe.creditNoteStore.length], [400, 0]);
+  });
+
+  it("cancels an unpaid invoice only, and bills its students again next month", async () => {
+    const { id, invoice, stripeId } = await sentSchool("cancel");
+    assert.equal((await act(invoice, "cancel", { revision: invoice.revision })).status, 200);
+    assert.equal(stripe.invoiceStore.get(stripeId)!.status, "void");
+    await scan(DECEMBER_END);
+    assert.deepEqual((await invoicesOf(id)).map((row) => [row.status, row.extraStudents]), [["void", 12], ["prepared", 12]]);
+    const paid = await paidSchool("cancel-paid");
+    assert.equal((await act(paid.invoice, "cancel", { revision: paid.invoice.revision })).status, 409);
+  });
+});

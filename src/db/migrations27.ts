@@ -62,6 +62,7 @@ import { mydeskSeatingMeasuredMigration } from "./mydeskSeatingMeasuredMigration
 import { schoolDisciplineMigration } from "./schoolDisciplineMigration.js";
 import { googleStudentClassroomAccessMigration } from "./googleStudentClassroomAccessMigration.js";
 import { schoolSeatBillingMigration } from "./schoolSeatBillingMigration.js";
+import { schoolSeatCreditsMigration } from "./schoolSeatCreditsMigration.js";
 
 export { STAFF_IDENTITY_NORMALIZED_EMAIL_SQL } from "./staffIdentityIntegrityMigration.js";
 
@@ -583,6 +584,7 @@ export const schoolPilot27Migrations: readonly SchoolPilotMigration[] = [
   classpilotAppsMigration,
   onboardingMigration,
   schoolSeatBillingMigration,
+  schoolSeatCreditsMigration,
 ];
 
 export const STAFF_IDENTITY_CONTRACT_MIGRATION_IDS = [
