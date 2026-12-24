@@ -1,3 +1,4 @@
+import { PublicLink } from './PublicInquiryJourney';
 import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, Pause, Play } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
@@ -10,8 +11,7 @@ import schoolScene from './school-day.svg';
 import './schoolDay.css';
 import OnboardingLink from './onboarding/OnboardingLink';
 
-// During the test-school launch, keep the inquiry campaign hidden.
-// Sign-in and all three product pages stay available.
+// Keep the extra marketing sections hidden. Pricing links directly to the inquiry.
 const SHOW_MARKETING = false;
 
 const PRODUCTS = [
@@ -52,14 +52,14 @@ const PRICE_ROWS = [
 
 function Brand() {
   return (
-    <a className="sd-brand" href="/" aria-label="SchoolPilot home">
+    <PublicLink className="sd-brand" href="/" aria-label="SchoolPilot home">
       <svg viewBox="0 0 44 44" aria-hidden="true">
         <rect width="44" height="44" rx="10" fill="#152f49" />
         <path d="M8 13 36 22 8 31 14 22Z" fill="white" />
         <path d="M14 22 36 22 8 31Z" fill="#ffcb31" />
       </svg>
       SchoolPilot
-    </a>
+    </PublicLink>
   );
 }
 
@@ -182,7 +182,7 @@ function Pricing() {
             <li>After-hours monitoring is optional and adds ${MONITORING_24_7_PER_STUDENT} per student.</li>
           </ul>
           <p>
-            Want a quote for your school? Email{' '}
+            Want a quote for your school? <PublicLink href="/get-started">Request information</PublicLink> or email{' '}
             <a href="mailto:hello@school-pilot.net?subject=SchoolPilot%20pricing">hello@school-pilot.net</a>.
           </p>
         </div>
@@ -202,7 +202,7 @@ export default function SchoolpilotLanding() {
         <div className="sd-wrap sd-head">
           <Brand />
           <nav aria-label="Main">
-            {PRODUCTS.map(({ id, name }) => <a key={id} href={`/products/${id}`}>{name}</a>)}
+            {PRODUCTS.map(({ id, name }) => <PublicLink key={id} href={`/products/${id}`}>{name}</PublicLink>)}
             <a href="#pricing">Pricing</a>
             <OnboardingLink>School setup</OnboardingLink>
           </nav>
@@ -225,7 +225,7 @@ export default function SchoolpilotLanding() {
         <section id="products" className="sd-wrap sd-moments" aria-label="A day with SchoolPilot">
           {SHOW_MARKETING && <h2>Our Products</h2>}
           {PRODUCTS.map(({ id, color, name, at, time, question, example }) => (
-            <a key={id} href={`/products/${id}`} className="sd-moment">
+            <PublicLink key={id} href={`/products/${id}`} className="sd-moment">
               <time dateTime={at}>{time}</time>
               <h2>
                 <svg viewBox="-39 -25 86 58" color={color} aria-hidden="true"><use href="#sd-plane" /></svg>
@@ -236,7 +236,7 @@ export default function SchoolpilotLanding() {
                 <p>{example}</p>
               </div>
               <span className="sd-next"><ArrowRight size={20} aria-hidden="true" /></span>
-            </a>
+            </PublicLink>
           ))}
         </section>
         <Pricing />
@@ -244,14 +244,14 @@ export default function SchoolpilotLanding() {
           <section className="sd-campaign">
             <h2>Three tools. One dashboard. Better together, but great on their own.</h2>
             <p>Tell us what your school needs and we’ll follow up with onboarding, IT, and billing details.</p>
-            <a className="sd-solid" href="/get-started">Request Information</a>
+            <PublicLink className="sd-solid" href="/get-started">Request Information</PublicLink>
           </section>
         )}
       </main>
       <footer className="sd-wrap sd-footer">
         <Brand />
         <nav aria-label="SchoolPilot resources">
-          {PRODUCTS.map(({ id, name }) => <a key={id} href={`/products/${id}`}>{name}</a>)}
+          {PRODUCTS.map(({ id, name }) => <PublicLink key={id} href={`/products/${id}`}>{name}</PublicLink>)}
           <a href="/privacy">Privacy</a>
           <a href="/security">Security</a>
           <a href="/terms">Terms</a>

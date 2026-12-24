@@ -1,3 +1,4 @@
+import { PublicLink } from '../PublicInquiryJourney';
 import ProductAboutIcon, { ProductAboutPlane } from './ProductAboutIcon';
 import ProductAboutPreview from './ProductAboutPreview';
 import './productAbout.css';
@@ -62,10 +63,10 @@ const content = {
 
 function Brand({ small = false }) {
   return (
-    <a className={`pa-brand${small ? ' pa-small' : ''}`} href="/" aria-label="Schoolpilot home">
+    <PublicLink className={`pa-brand${small ? ' pa-small' : ''}`} href="/" aria-label="Schoolpilot home">
       <span className="pa-brandmark"><ProductAboutPlane /></span>
       <span>Schoolpilot</span>
-    </a>
+    </PublicLink>
   );
 }
 
@@ -78,12 +79,12 @@ export default function ProductAboutPage({ product }) {
         <Brand />
         <nav aria-label="Products">
           {products.map(item => (
-            <a key={item.id} href={`/products/${item.id}`} className={product === item.id ? 'pa-selected' : undefined} aria-current={product === item.id ? 'page' : undefined}>
+            <PublicLink key={item.id} href={`/products/${item.id}`} className={product === item.id ? 'pa-selected' : undefined} aria-current={product === item.id ? 'page' : undefined}>
               {item.name}
-            </a>
+            </PublicLink>
           ))}
         </nav>
-        <a className="pa-nav-cta" href="/get-started">Request information</a>
+        <PublicLink className="pa-nav-cta" href="/get-started">Request information</PublicLink>
       </header>
 
       <main>
@@ -93,7 +94,7 @@ export default function ProductAboutPage({ product }) {
             <h1 id={`${product}-title`}>{page.headline}</h1>
             <p className="pa-lede">{page.description}</p>
             <div className="pa-hero-actions">
-              <a className="pa-button" href="/get-started">Request information</a>
+              <PublicLink className="pa-button" href="/get-started">Request information</PublicLink>
               <a className="pa-text-link" href="#how-it-works">See how it works <ProductAboutIcon name="arrow" /></a>
             </div>
             {page.note ? <p className="pa-hero-note">{page.note}</p> : (
@@ -145,7 +146,7 @@ export default function ProductAboutPage({ product }) {
             <h2 id={`${product}-inquiry`}>{page.closing}</h2>
             <p>Tell us about your school. We’ll help you explore {page.name} and plan your setup.</p>
           </div>
-          <a className="pa-button pa-light" href="/get-started">Request information</a>
+          <PublicLink className="pa-button pa-light" href="/get-started">Request information</PublicLink>
         </section>
       </main>
 
@@ -153,10 +154,10 @@ export default function ProductAboutPage({ product }) {
         <Brand small />
         <span>School tools that work together.</span>
         <nav className="pa-footer-products" aria-label="More products">
-          {products.map(item => <a key={item.id} href={`/products/${item.id}`}>{item.name}</a>)}
+          {products.map(item => <PublicLink key={item.id} href={`/products/${item.id}`}>{item.name}</PublicLink>)}
         </nav>
         <div>
-          <a href="/#pricing">Pricing</a>
+          <PublicLink href="/#pricing">Pricing</PublicLink>
           <a href="/privacy">Privacy</a>
           <a href="/terms">Terms</a>
           <a href="mailto:hello@school-pilot.net">Contact</a>
