@@ -1,8 +1,44 @@
-import { useState } from 'react';
+import { useContext, useEffect, useState } from 'react';
+import { InquiryAttribution } from './inquiryAttribution';
+import { PublicLink } from './PublicInquiryJourney';
 import api from '../shared/utils/api';
 import OnboardingLink from './onboarding/OnboardingLink';
 
+// Render only with a confirmed, opted-in receipt. The image integration has
+// no access to the form or the rest of the app. Never install a global SDK.
+function InquiryMeasurement({ reference }) {
+  const [src, setSrc] = useState(null);
+
+  useEffect(() => {
+    let active = true;
+    // Fail closed, including if someone signed in from another tab while the
+    // inquiry was open. Never delay the form confirmation for measurement.
+    api.get('/auth/me').catch((error) => {
+      if (!active || error.response?.status !== 401 || error.response?.data?.code ||
+          window.location.pathname !== '/get-started' ||
+          navigator.globalPrivacyControl || navigator.doNotTrack === '1' ||
+          !window.crypto?.randomUUID) return;
+
+      const params = new URLSearchParams({
+        pid: '7TfUKAKiwRH3fyFGG4B5XQ',
+        event: 'lead_created',
+        'data[type]': 'customer_action',
+        oppref: reference,
+        event_id: window.crypto.randomUUID(),
+      });
+      setSrc('https://bzr.openai.com/v1/sdk/events?' + params);
+    });
+    return () => { active = false; };
+  }, [reference]);
+
+  return src ? (
+    <img hidden width="1" height="1" alt="" crossOrigin="anonymous" referrerPolicy="origin" src={src} />
+  ) : null;
+}
+
 export default function GetStarted() {
+  const reference = useContext(InquiryAttribution);
+  const [optedIn, setOptedIn] = useState(false);
   const [form, setForm] = useState({
     schoolName: '',
     domain: '',
@@ -25,13 +61,18 @@ export default function GetStarted() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (submitting || submitted) return;
     setError('');
     setSubmitting(true);
     try {
-      await api.post('/admin/school-inquiries', {
+      const result = await api.post('/admin/school-inquiries', {
         ...form,
         interestedProducts: products,
       });
+      if (result.status !== 201 || result.data?.success !== true) {
+        setError('We could not confirm your request. Please try again.');
+        return;
+      }
       setSubmitted(true);
     } catch (err) {
       setError(err.response?.data?.error || 'Something went wrong. Please try again.');
@@ -70,7 +111,7 @@ export default function GetStarted() {
         borderBottom: '1px solid rgba(255,255,255,0.1)',
       }}>
         <div style={{ maxWidth: 600, margin: '0 auto', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <a href="/" style={{ display: 'flex', alignItems: 'center', gap: 10, textDecoration: 'none' }}>
+          <PublicLink href="/" style={{ display: 'flex', alignItems: 'center', gap: 10, textDecoration: 'none' }}>
             <svg width="32" height="32" viewBox="0 0 64 64" fill="none">
               <rect width="64" height="64" rx="14" fill="#1e3a5f" />
               <path d="M16 24 L48 32 L16 40 L22 32 Z" fill="#fff" />
@@ -79,7 +120,7 @@ export default function GetStarted() {
             <span style={{ fontFamily: "'Fraunces', serif", fontWeight: 700, fontSize: 20, color: '#fff' }}>
               Schoolpilot
             </span>
-          </a>
+          </PublicLink>
           <a href="/login" style={{ color: '#94a3b8', textDecoration: 'none', fontSize: 14, fontWeight: 500 }}>
             Already have an account? Sign In
           </a>
@@ -105,6 +146,7 @@ export default function GetStarted() {
           <div style={{
             background: 'rgba(255,255,255,0.1)', borderRadius: 16, padding: 40, textAlign: 'center',
           }}>
+            {reference && optedIn && <InquiryMeasurement reference={reference} />}
             <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="#22c55e" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
               <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" /><polyline points="22 4 12 14.01 9 11.01" />
             </svg>
@@ -202,6 +244,23 @@ export default function GetStarted() {
                   onChange={(e) => setForm({ ...form, questions: e.target.value })} />
               </div>
             </div>
+
+            {reference && (
+              <div style={{ marginTop: 20, color: '#cbd5e1', fontSize: 14, lineHeight: 1.55 }}>
+                <label style={{ display: 'flex', alignItems: 'flex-start', gap: 10, cursor: 'pointer' }}>
+                  <input type="checkbox" checked={optedIn} disabled={submitting}
+                    onChange={(e) => setOptedIn(e.target.checked)}
+                    style={{ flexShrink: 0, width: 18, height: 18, marginTop: 2 }}
+                    aria-describedby="inquiry-measurement" />
+                  <span>I’m 18 or older, represent a school, and agree to share that I submitted an inquiry with OpenAI for ad measurement (optional).</span>
+                </label>
+                <p id="inquiry-measurement" style={{ margin: '8px 0 0 28px', fontSize: 13 }}>
+                  Only if you agree, OpenAI receives a successful submission signal, an ad click reference,
+                  a random event ID, and browser details including your IP address to measure and improve ads.
+                  Your answers stay with SchoolPilot. Leaving this unchecked won’t affect your request.
+                </p>
+              </div>
+            )}
 
             {error && <p style={{ color: '#f87171', fontSize: 14, marginTop: 12 }}>{error}</p>}
 

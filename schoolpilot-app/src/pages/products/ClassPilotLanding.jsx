@@ -1,3 +1,4 @@
+import { PublicLink } from '../PublicInquiryJourney';
 import { useState, useEffect } from 'react';
 import ProductAboutPreview from './ProductAboutPreview';
 import { perStudentRateDollars } from '../../shared/utils/pricing';
@@ -300,7 +301,7 @@ export default function ClassPilotLanding() {
         position: 'relative',
         zIndex: 100,
       }}>
-        <a href="/" style={{ display: 'flex', alignItems: 'center', gap: '10px', textDecoration: 'none', color: 'inherit' }}>
+        <PublicLink href="/" style={{ display: 'flex', alignItems: 'center', gap: '10px', textDecoration: 'none', color: 'inherit' }}>
           {/* The SchoolPilot plane is the only symbol; the product is its name and its color. */}
           <svg width="36" height="36" viewBox="0 0 64 64" fill="none" aria-hidden="true">
             <rect width="64" height="64" rx="14" fill="#1e3a5f"/>
@@ -309,13 +310,13 @@ export default function ClassPilotLanding() {
           </svg>
           <span style={{ fontSize: '20px', fontWeight: 600, letterSpacing: '-0.5px' }}>ClassPilot</span>
           <span aria-hidden="true" style={{ width: '9px', height: '9px', borderRadius: '50%', background: '#eab308', display: 'inline-block' }} />
-        </a>
+        </PublicLink>
 
         <div className="cp-nav-links-desktop" style={{ display: 'flex', alignItems: 'center', gap: '40px' }}>
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
-          <a href="/get-started" className="cp-btn-primary">Request Information</a>
+          <PublicLink href="/get-started" className="cp-btn-primary">Request Information</PublicLink>
         </div>
       </nav>
 
@@ -368,9 +369,9 @@ export default function ClassPilotLanding() {
           </p>
 
           <div className="fade-4" style={{ display: 'flex', gap: '16px', marginBottom: '48px', flexWrap: 'wrap' }}>
-            <a href="/get-started" className="cp-btn-primary" style={{ padding: '18px 36px', fontSize: '16px' }}>
+            <PublicLink href="/get-started" className="cp-btn-primary" style={{ padding: '18px 36px', fontSize: '16px' }}>
               Request Information →
-            </a>
+            </PublicLink>
             <a href="#features" className="cp-btn-secondary" style={{ padding: '18px 36px', fontSize: '16px' }}>
               Learn More
             </a>
@@ -767,10 +768,10 @@ export default function ClassPilotLanding() {
           maxWidth: '500px',
           margin: '0 auto 40px',
         }}>
-          ClassPilot is ${perStudentRateDollars(1, 1)} per student a year, and less for large schools. <a href="/#pricing" style={{ color: '#0f172a', textDecoration: 'underline' }}>See all prices</a>.
+          ClassPilot is ${perStudentRateDollars(1, 1)} per student a year, and less for large schools. <PublicLink href="/#pricing" style={{ color: '#0f172a', textDecoration: 'underline' }}>See all prices</PublicLink>.
           Tell us about your Chromebook environment and we'll follow up with deployment and roster details.
         </p>
-        <a href="/get-started" style={{
+        <PublicLink href="/get-started" style={{
           background: '#0f172a',
           color: '#fbbf24',
           border: 'none',
@@ -784,7 +785,7 @@ export default function ClassPilotLanding() {
           display: 'inline-block',
         }}>
           Request Information →
-        </a>
+        </PublicLink>
       </section>
 
       {/* Footer */}
@@ -805,10 +806,10 @@ export default function ClassPilotLanding() {
           </p>
 
           <div style={{ display: 'flex', justifyContent: 'center', gap: '24px', fontSize: '14px', marginBottom: '24px', flexWrap: 'wrap' }}>
-            <a href="/#pricing" style={{ color: '#9ca3af', textDecoration: 'none' }}>Pricing</a>
+            <PublicLink href="/#pricing" style={{ color: '#9ca3af', textDecoration: 'none' }}>Pricing</PublicLink>
             <a href="/privacy" style={{ color: '#9ca3af', textDecoration: 'none' }}>Privacy Policy</a>
             <a href="/terms" style={{ color: '#9ca3af', textDecoration: 'none' }}>Terms of Service</a>
-            <a href="/" style={{ color: '#9ca3af', textDecoration: 'none' }}>Schoolpilot Home</a>
+            <PublicLink href="/" style={{ color: '#9ca3af', textDecoration: 'none' }}>Schoolpilot Home</PublicLink>
           </div>
 
           <div style={{ marginBottom: '32px' }}>

@@ -17,6 +17,7 @@ import ScreenShareProvider from './products/classpilot/screenShare/ScreenSharePr
 import './products/classpilot/calendarHistoryGuard';
 // import { AIChatButton } from './components/chat/AIChatButton'; // AI Chat FAB — disabled, using backend-only monitoring
 import Login from './pages/Login';
+import PublicInquiryJourney from './pages/PublicInquiryJourney';
 import Landing from './pages/Landing';
 import LandingV2 from './pages/LandingV2';
 import AuthCallback from './pages/AuthCallback';
@@ -243,15 +244,17 @@ function AppRoutes() {
         {/* Web-only routes (landing pages, legal, super admin) */}
         {!isNative && (
           <>
-            <Route
-              path="/"
-              element={user && defaultDest !== '/' ? <Navigate to={defaultDest} replace /> : <Landing />}
-            />
-            <Route path="/get-started" element={<GetStarted />} />
+            <Route element={<PublicInquiryJourney />}>
+              <Route
+                path="/"
+                element={user && defaultDest !== '/' ? <Navigate to={defaultDest} replace /> : <Landing />}
+              />
+              <Route path="/get-started" element={<GetStarted />} />
+              <Route path="/products/classpilot" element={<ClassPilotLanding />} />
+              <Route path="/products/passpilot" element={<PassPilotLanding />} />
+              <Route path="/products/gopilot" element={<GoPilotLanding />} />
+            </Route>
             <Route path="/onboarding" element={<Onboarding />} />
-            <Route path="/products/classpilot" element={<ClassPilotLanding />} />
-            <Route path="/products/passpilot" element={<PassPilotLanding />} />
-            <Route path="/products/gopilot" element={<GoPilotLanding />} />
             <Route
               path="/passpilot/kiosk"
               element={<GateKioskExitBoundary><PPKiosk /></GateKioskExitBoundary>}
